@@ -1,0 +1,17 @@
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Raw model outputs, checkpoints, and scratch sandbox jobs
+data/runs/
+data/sandbox/
+checkpoints/
+*.tar.gz
+*.safetensors
+*.gguf
+
+# OS / editors
+.DS_Store
+.ipynb_checkpoints/

@@ -1,0 +1,10 @@
+[project]
+name = "swift-finetuned-model"
+version = "0.1.0"
+description = "Sub-1B Swift coding model via compiler-verified SFT and GRPO (RLVR), benchmarked on SwiftEval and MultiPL-E humaneval-swift."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false
