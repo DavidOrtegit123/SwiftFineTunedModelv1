@@ -1,0 +1,80 @@
+{
+  "stop_reason": "BudgetExceededError: Budget cap reached: $4.5231 >= $4.5000",
+  "elapsed_min": 35.02,
+  "models": {
+    "context": "deepseek-v4-pro",
+    "algo": "deepseek-flash"
+  },
+  "total_attempted": 1516,
+  "total_sft_verified": 794,
+  "total_rl_verified": 794,
+  "by_source": {
+    "r3_deepseek_algo_unit": 491,
+    "r3_deepseek_context_unit": 303
+  },
+  "by_category": {
+    "String & Unicode Algorithms": 60,
+    "Error Handling & Optionals": 25,
+    "Intervals, Sorting & Greedy": 45,
+    "Graphs, BFS, DFS & Shortest Paths": 43,
+    "Trees, Recursion & Backtracking": 46,
+    "Indirect Enums & Recursive ASTs": 31,
+    "Arrays, Two-Pointers & Sliding Window": 57,
+    "Generics & Collections": 42,
+    "Classes, Inheritance & Semantics": 15,
+    "Closures & Functional Pipelines": 23,
+    "Stacks, Queues & Monotonic Structures": 47,
+    "String.Index, Unicode & Parsing": 18,
+    "Extensions on Standard Library Types": 22,
+    "Math, Number Theory & Bitwise": 59,
+    "Dynamic Programming & Memoization": 59,
+    "Property Wrappers & KeyPaths": 18,
+    "Swift Type-Safety & Collection Pitfalls": 46,
+    "Matrix, Geometry & Simulation": 29,
+    "Protocols & Associated Types": 30,
+    "Concurrency & Thread Safety": 27,
+    "Foundation & Codable": 22,
+    "Domain Mini-Systems (Multi-Type Context)": 30
+  },
+  "state_statuses": {
+    "dedup_dropped": 63,
+    "pass": 794,
+    "sol_compile_error": 45,
+    "run_nonzero": 465,
+    "parse_fail": 30,
+    "test_compile_error": 111,
+    "repair_dedup_dropped": 1,
+    "run_timeout": 6,
+    "repair_parse_fail": 1
+  },
+  "repaired_passes": 212,
+  "session_usage": {
+    "calls": 1950,
+    "cache_hit_tokens": 1773952,
+    "cache_miss_tokens": 718531,
+    "completion_tokens": 2154147,
+    "usd_spent": 4.5231
+  },
+  "balance_before": {
+    "is_available": true,
+    "balance_infos": [
+      {
+        "currency": "USD",
+        "total_balance": "4.37",
+        "granted_balance": "0.00",
+        "topped_up_balance": "4.37"
+      }
+    ]
+  },
+  "balance_after": {
+    "is_available": true,
+    "balance_infos": [
+      {
+        "currency": "USD",
+        "total_balance": "1.04",
+        "granted_balance": "0.00",
+        "topped_up_balance": "1.04"
+      }
+    ]
+  }
+}

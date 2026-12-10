@@ -274,6 +274,7 @@ def main() -> None:
     ap.add_argument("--grad-accum", type=int, default=8)
     ap.add_argument("--max-seq-len", type=int, default=2048)
     ap.add_argument("--workers", type=int, default=min(8, max(2, os.cpu_count() or 4)))
+    ap.add_argument("--backup-dir", type=Path, default=None, help="Optional Google Drive directory to mirror best checkpoint & results.")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -405,18 +406,20 @@ def main() -> None:
     rep["sft_elapsed_min"] = round((time.time() - t0) / 60, 2)
     (args.results_dir / f"{args.tag}.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
 
-    # Print compact base64 tarball of SFT result JSON + summary
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+    if args.backup_dir:
+        ckpt_dst = args.backup_dir / "checkpoints" / args.ckpt_dir.name / eval_dir.name
+        if ckpt_dst.exists():
+            shutil.rmtree(ckpt_dst)
+        ckpt_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(eval_dir, ckpt_dst)
+        res_dst = args.backup_dir / "results"
+        res_dst.mkdir(parents=True, exist_ok=True)
         for name in (f"{args.tag}.json", f"{args.tag}_summary.md"):
             p = args.results_dir / name
             if p.exists():
-                tf.add(p, arcname=name)
-    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-    print("===BEGIN_SFT_RESULTS_B64===", flush=True)
-    for i in range(0, len(b64), 120):
-        print(b64[i : i + 120], flush=True)
-    print("===END_SFT_RESULTS_B64===", flush=True)
+                shutil.copy2(p, res_dst / name)
+        print(f"Mirrored {eval_dir} & results to {args.backup_dir}", flush=True)
+
     print("PHASE2_SFT_DONE", flush=True)
 
 

@@ -112,6 +112,8 @@ def main() -> None:
     ap.add_argument("--max-new-tokens", type=int, default=768)
     ap.add_argument("--temp", type=float, default=0.8)
     ap.add_argument("--workers", type=int, default=min(8, max(2, os.cpu_count() or 4)))
+    ap.add_argument("--context-ratio", type=float, default=0.40, help="Target fraction of context-given RL tasks per step when both pools exist.")
+    ap.add_argument("--backup-dir", type=Path, default=None, help="Optional Google Drive directory to mirror checkpoint and results.")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -134,7 +136,25 @@ def main() -> None:
 
     rl_problems = [json.loads(l) for l in open(args.rl_data, encoding="utf-8") if l.strip()]
     assert rl_problems, f"No RL problems in {args.rl_data}"
-    print(f"=== Phase 3 GRPO (RLVR): {args.sft_ckpt} | {len(rl_problems)} RL problems | {args.steps} steps ===", flush=True)
+    ctx_pool = [p for p in rl_problems if p.get("context", "").strip()]
+    algo_pool = [p for p in rl_problems if not p.get("context", "").strip()]
+    print(
+        f"=== Phase 3 GRPO (RLVR): {args.sft_ckpt} | {len(rl_problems)} RL problems "
+        f"(ctx={len(ctx_pool)}, algo={len(algo_pool)}, target_ctx_ratio={args.context_ratio:.2f}) | {args.steps} steps ===",
+        flush=True,
+    )
+
+    def _next_from(pool_list: list[dict], queue_buf: list[dict]) -> dict:
+        if not queue_buf:
+            queue_buf.extend(pool_list)
+            rng.shuffle(queue_buf)
+        return queue_buf.pop()
+
+    ctx_q: list[dict] = []
+    algo_q: list[dict] = []
+    all_q: list[dict] = []
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+    gen_chunk = 32 if vram_gb >= 35 else 16
 
     tokenizer = AutoTokenizer.from_pretrained(str(args.sft_ckpt), trust_remote_code=True)
     tokenizer.padding_side = "left"
@@ -155,7 +175,15 @@ def main() -> None:
 
     with LocalCompilePool(workers=args.workers) as pool:
         for step in range(1, args.steps + 1):
-            batch_probs = [rng.choice(rl_problems) for _ in range(args.prompts_per_step)]
+            if ctx_pool and algo_pool and 0.0 < args.context_ratio < 1.0:
+                n_ctx = max(1, min(args.prompts_per_step - 1, round(args.prompts_per_step * args.context_ratio)))
+                n_algo = args.prompts_per_step - n_ctx
+                batch_probs = [_next_from(ctx_pool, ctx_q) for _ in range(n_ctx)] + [
+                    _next_from(algo_pool, algo_q) for _ in range(n_algo)
+                ]
+                rng.shuffle(batch_probs)
+            else:
+                batch_probs = [_next_from(rl_problems, all_q) for _ in range(args.prompts_per_step)]
             rendered_prompts = [
                 render_chat(
                     tokenizer,
@@ -181,7 +209,6 @@ def main() -> None:
             rollout_prompt_ids: list[list[int]] = []
             rollout_comp_ids: list[list[int]] = []
             rollout_texts: list[str] = []
-            gen_chunk = 16
             for gs in range(0, len(expanded_prompts), gen_chunk):
                 sub_p = expanded_prompts[gs : gs + gen_chunk]
                 enc = tokenizer(sub_p, return_tensors="pt", padding=True).to(device)
@@ -230,6 +257,11 @@ def main() -> None:
             pass_rate = sum(1 for st in statuses if st == "pass") / len(statuses)
             comp_rate = sum(1 for st in statuses if st in ("pass", "compiled_only")) / len(statuses)
             mean_rew = sum(rewards) / len(rewards)
+            ctx_flags = [bool(p.get("context", "").strip()) for p in expanded_probs]
+            n_ctx_r = sum(ctx_flags)
+            n_alg_r = len(ctx_flags) - n_ctx_r
+            ctx_pass = sum(1 for st, cf in zip(statuses, ctx_flags) if cf and st == "pass") / max(1, n_ctx_r)
+            alg_pass = sum(1 for st, cf in zip(statuses, ctx_flags) if (not cf) and st == "pass") / max(1, n_alg_r)
 
             # 3. Compute group-relative advantages
             advantages: list[float] = []
@@ -317,7 +349,8 @@ def main() -> None:
             if step % 5 == 0 or step == 1 or step == args.steps:
                 print(
                     f"  [step {step:03d}/{args.steps}] rew={mean_rew:.3f} compile={comp_rate:.1%} "
-                    f"pass={pass_rate:.1%} active={active_groups}/{args.prompts_per_step} "
+                    f"pass={pass_rate:.1%} (ctx={ctx_pass:.1%} algo={alg_pass:.1%}) "
+                    f"active={active_groups}/{args.prompts_per_step} "
                     f"kl={total_kl:.4f} loss={total_loss_val:.4f} ({(time.time() - t0) / 60:.1f}m)",
                     flush=True,
                 )
@@ -326,6 +359,8 @@ def main() -> None:
                 "rew": round(mean_rew, 4),
                 "compile": round(comp_rate, 4),
                 "pass": round(pass_rate, 4),
+                "ctx_pass": round(ctx_pass, 4),
+                "algo_pass": round(alg_pass, 4),
                 "kl": round(total_kl, 4),
                 "active": active_groups,
             })
@@ -353,17 +388,19 @@ def main() -> None:
     rep["grpo_elapsed_min"] = round((time.time() - t0) / 60, 2)
     (args.results_dir / f"{args.tag}.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
 
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+    if args.backup_dir:
+        ckpt_dst = args.backup_dir / "checkpoints" / args.out_ckpt.name
+        if ckpt_dst.exists():
+            shutil.rmtree(ckpt_dst)
+        shutil.copytree(args.out_ckpt, ckpt_dst)
+        res_dst = args.backup_dir / "results"
+        res_dst.mkdir(parents=True, exist_ok=True)
         for name in (f"{args.tag}.json", f"{args.tag}_summary.md"):
             p = args.results_dir / name
             if p.exists():
-                tf.add(p, arcname=name)
-    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-    print("===BEGIN_GRPO_RESULTS_B64===", flush=True)
-    for i in range(0, len(b64), 120):
-        print(b64[i : i + 120], flush=True)
-    print("===END_GRPO_RESULTS_B64===", flush=True)
+                shutil.copy2(p, res_dst / name)
+        print(f"Mirrored checkpoint & results to {args.backup_dir}", flush=True)
+
     print("PHASE3_GRPO_DONE", flush=True)
 
 
