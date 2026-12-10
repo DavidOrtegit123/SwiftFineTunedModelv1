@@ -1,0 +1,127 @@
+---
+license: apache-2.0
+base_model: Qwen/Qwen2.5-Coder-0.5B-Instruct
+language:
+- en
+tags:
+- swift
+- code
+- code-generation
+- qwen2
+- sft
+- grpo
+- rlvr
+- model-soup
+- sub-1b
+library_name: transformers
+pipeline_tag: text-generation
+---
+
+# SwiftCoder-0.5B-RLVR (`Qwen2.5-Coder-0.5B-Instruct` → SFT v3 + Stratified GRPO v3 + Soup α=0.35)
+
+A **494M-parameter (`0.5B`)** Swift code generation model trained via **compiler-verified 80/20 hybrid SFT**, **live Swift 6.4.3 compiler-in-the-loop GRPO (RLVR)**, and **same-basin Model Soup (`0.65 * SFT v3 + 0.35 * GRPO v3`)**.
+
+On both held-out Swift benchmarks (**MacPaw SwiftEval-25** and **MultiPL-E `humaneval-swift`**), this **0.5B** model **strictly outperforms stock 3×–3.4× larger models** (`Qwen2.5-Coder-1.5B-Instruct` and `Qwen3-1.7B`) across **every single metric** (`pass@1` and compile rate).
+
+---
+
+## Benchmark Results (`Swift 6.4.3`, `-swift-version 5 -Onone`)
+
+Evaluated strictly zero-shot in disposable `--network none` Swift `6.4.3` sandboxes. All training data passed automated n-gram, Jaccard, and identifier deduplication (`HeldOutDedup`) against every held-out prompt.
+
+| Model / Stage | Params | SwiftEval-25 pass@1 | SwiftEval-25 pass@5 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile |
+|---|---:|---:|---:|---:|---:|---:|
+| `Qwen/Qwen3.5-0.8B` *(baseline, `off`)* | 0.8B | 0.0% | — | 4.0% | 9.5% | 38.6% |
+| `Qwen/Qwen3-0.6B` *(baseline, `off`)* | 0.6B | 0.0% | — | 7.2% | 13.9% | 40.5% |
+| `Qwen/Qwen3-0.6B` *(baseline, `on`)* | 0.6B | 3.2% | — | 5.6% | 13.9% | 22.1% |
+| `Qwen/Qwen2.5-Coder-0.5B-Instruct` *(base)* | 0.5B | 8.0% | — | 12.8% | 25.3% | 50.0% |
+| `+ SFT v1` (`1,068` verified) | 0.5B | 8.0% | 8.0% | 13.6% | 30.4% (`+5.1`) | 63.9% (`+13.9`) |
+| `+ SFT v2` (`1,975` verified, context-split) | 0.5B | 12.0% | 16.0% | 16.0% | 33.5% (`+8.2`) | 65.2% (`+15.2`) |
+| `+ GRPO v2` *(unbalanced RL)* | 0.5B | 6.4% | 8.0% | 18.4% | 39.2% (`+13.9`) | 73.4% (`+23.4`) |
+| `+ SFT v3` (`5,367` 80/20 hybrid) | 0.5B | 12.0% | 28.0% | 23.2% | 39.9% (`+14.6`) | 74.7% (`+24.7`) |
+| `+ GRPO v3` (`100` steps, `40/60` RLVR) | 0.5B | 11.2% | 16.0% | 28.0% | 41.1% (`+15.8`) | **79.7%** (`+29.7`) |
+| **`+ Soup(SFT v3, GRPO v3, α=0.35)` *(this model)*** | **0.5B** | **15.2%** (`+7.2`) | **32.0%** (`8/25`) | **31.2%** (`+18.4`) | **41.8%** (`+16.5`) | **75.9%** (`+25.9`) |
+| *Ref: `Qwen/Qwen2.5-Coder-1.5B-Instruct`* | *1.5B (3×)* | *7.2%* | — | *7.2%* | *40.5%* | *69.6%* |
+| *Ref: `Qwen/Qwen3-1.7B` (`off`)* | *1.7B (3.4×)* | *11.2%* | — | *15.2%* | *40.5%* | *67.7%* |
+
+### Highlights
+- **SwiftEval-25 (`n=5`, `temp=0.2`):** **`15.2%` `pass@1`** (`2.1×` `1.5B`, `+4.0 pp` over `1.7B`), **`32.0%` `pass@5`**, and **`31.2%` compile rate** (`4.3×` `1.5B`, `2.05×` `1.7B`).
+- **MultiPL-E `humaneval-swift` (`n=1`, greedy):** **`41.8%` `pass@1`** (`+16.5 pp` over base `0.5B`, beating both `1.5B` & `1.7B` at `40.5%`) and **`75.9%` compile rate** (`+25.9 pp` over base).
+- **Compact & fast:** `955 MB` in `bf16`, `523 MB` in MLX 8-bit, `276 MB` in MLX 4-bit — runs locally at ~150+ tok/s on Apple Silicon.
+
+## Quantization Sensitivity (Apple Silicon MLX, Docker `swift:6.4` Verified)
+
+Because a `0.5B` model is already under `1 GB` in full `bf16`, we empirically benchmarked `8-bit` and `4-bit` MLX quantizations on both held-out benchmarks:
+
+| Format | Disk Size | SwiftEval-25 pass@1 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile | Recommendation |
+|---|---:|---:|---:|---:|---:|---|
+| **`bf16` (this repo)** | `955 MB` | **15.2%** (`32.0%` pass@5) | **31.2%** | **41.8%** | **75.9%** | **Best quality** — fits easily on any Mac / modern iPhone |
+| **`MLX 8-bit`** (`8.5 bpw`) | `523 MB` | 8.8% (`12.0%` pass@5) | 22.4% | **40.5%** | **77.2%** | Great memory/speed trade-off for single-function Swift |
+| **`MLX 4-bit`** (`4.5 bpw`) | `276 MB` | 7.2% (`8.0%` pass@5) | 19.2% | 33.5% | 70.3% | Noticeable sub-1B precision loss; prefer `bf16` or `8-bit` |
+
+---
+
+## Training Method
+
+### 1. 80/20 Hybrid Compiler-Verified Dataset (`5,367` SFT train / `237` val / `1,184` RLVR problems)
+- **~80% Free Open-Source Swift Corpora (Swift 6.4 `swiftc -typecheck` verified):**
+  - Filtered from `OpenCoder-LLM/opc-sft-stage1`, `OpenCoder-LLM/opc-sft-stage2`, `ise-uiuc/Magicoder-OSS-Instruct-75K`, `ise-uiuc/Magicoder-Evol-Instruct-110K`, and `nickrosh/Evol-Instruct-Code-80k-v1` (Apple-only frameworks removed; every file verified with `swiftc`).
+  - **Deterministic context splitting (`536` weighted rows):** Automatically splits multi-declaration compiling Swift files into pre-existing `protocol`/`enum`/`typealias` context + target implementation without redeclaration (cutting SwiftEval `redeclaration` errors by >90%).
+  - **`nuprl/MultiPL-E` `mbpp-swift` (`390` clean unit-test RL problems):** Verified solutions via open teacher `Qwen/Qwen2.5-Coder-7B-Instruct`.
+- **~20% Targeted Unit-Test-Verified Swift Gold (`794` tasks, Docker `swift:6.4` executed):**
+  - `303` context-given protocol/generic/`indirect enum`/`Codable`/`@propertyWrapper`/`Error`/concurrency/mini-system tasks (`deepseek-v4-pro`, thinking disabled) with anti-redeclaration verification + exact-line compiler/assertion self-repair.
+  - `491` medium/hard algorithmic & Swift type-safety tasks (`deepseek-flash`, thinking disabled) with 6–12 edge-case `assert(...)` checks each.
+- **Contamination guard:** Every candidate passed `HeldOutDedup` (6-gram overlap, Jaccard similarity, and declaration identifier matching against all 28 SwiftEval and 158 HumanEval-Swift problems).
+
+### 2. Full `bf16` SFT v3
+- Full-parameter `bf16` fine-tuning on `Qwen/Qwen2.5-Coder-0.5B-Instruct` with assistant-only loss masking, `lr=2e-5` cosine schedule, effective batch size `32`, 3 epochs (best checkpoint selected by validation loss `0.4538` at epoch 2).
+
+### 3. Balanced Stratified GRPO v3 (Compiler-in-the-Loop RLVR)
+- `100` steps × `5` prompts/step × `G=8` rollouts (`4,000` live Swift 6.4.3 compiler + unit-test rollouts), `lr=1e-5`, `kl_beta=0.02`, `ppo_epochs=2`.
+- **Stratified `40/60` sampling:** Every step draws 2 context-given protocol/type tasks (`ctx=303`) and 3 algorithmic tasks (`algo=881`) from shuffled without-replacement queues.
+- **Reward function:** `+1.0` compiles & passes all unit tests, `+0.15` compiles only, `0.0` compile error, `-0.15` empty/missing code, `-0.25` redeclaring pre-existing context types.
+
+### 4. Same-Basin Model Soup (`α = 0.35`)
+- Linear weight interpolation `0.65 * SFT_v3 + 0.35 * GRPO_v3` preserves `SFT v3`'s broad SwiftEval diversity (`28.0% → 32.0%` `pass@5`) while injecting `GRPO v3`'s compiler & unit-test precision (`15.2%` SwiftEval `pass@1`, `41.8%` HumanEval-Swift `pass@1`).
+
+---
+
+## Quick Usage
+
+### Python (`transformers`)
+```python
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+model_id = "DavidOrtegit123/SwiftCoder-0.5B-RLVR"
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+model = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=torch.bfloat16, device_map="auto")
+
+messages = [
+    {"role": "system", "content": "You are an expert Swift programmer."},
+    {"role": "user", "content": "Write a generic RingBuffer<Element> struct in Swift with enqueue, dequeue, and peek."},
+]
+prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+out = model.generate(**inputs, max_new_tokens=512, do_sample=False)
+print(tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True))
+```
+
+### Apple Silicon (`mlx-lm`)
+```bash
+pip install mlx-lm
+# Full bf16 (955 MB, highest accuracy — recommended for 0.5B):
+mlx_lm.generate --model DavidOrtegit123/SwiftCoder-0.5B-RLVR \
+  --prompt "Write a Swift function that validates balanced brackets (), [], {}."
+```
+
+---
+
+## Scope & Limitations
+- Specialized for **standard library + Linux Foundation Swift** (algorithms, data structures, protocols, generics, `Codable`, `Error`, `@propertyWrapper`, `NSLock`/`DispatchQueue`). Apple-proprietary UI frameworks (`SwiftUI`, `UIKit`, `AppKit`, `Combine`) were intentionally excluded during verification.
+- At `0.5B` parameters, complex multi-file architectures or obscure framework APIs remain better suited to larger models.
+- Always compile and test generated Swift code before shipping to production.
+
+## License & Attribution
+- Derived from [`Qwen/Qwen2.5-Coder-0.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct) under the **Apache 2.0** license.
+- Source code, eval harness, and ablation logs: [SwiftFineTunedModelv1](https://github.com/DavidOrtegit123/SwiftFineTunedModelv1).

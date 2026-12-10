@@ -2,6 +2,8 @@
 
 Building a **sub-1B Qwen model specialized for Swift code generation** via compiler-verified SFT and compiler-in-the-loop RL (GRPO / RLVR), benchmarked rigorously on **MacPaw SwiftEval-25** and **MultiPL-E `humaneval-swift`**.
 
+**Published model on Hugging Face:** [`DavidOrtegit123/SwiftCoder-0.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR) (`494M` params, `bf16` `955 MB`, Apache 2.0).
+
 ## Results (`Swift 6.4.3`, `-swift-version 5 -Onone`)
 
 | Model / Stage | Params | Thinking | SwiftEval-25 pass@1 | SwiftEval-25 pass@5 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile |
@@ -36,8 +38,8 @@ Building a **sub-1B Qwen model specialized for Swift code generation** via compi
    Scaled from `30.4%` → `33.5%` → **`39.9%`** HumanEval-Swift and **`12.0%` (`28.0%` `pass@5`)** SwiftEval-25 on Colab L4.
 4. **Phase 3 — Compiler-Reward GRPO (RLVR) & Model Soup (Done — v1, v2, v3)**
    Balanced `40/60` stratified GRPO v3 (`41.1%` HE / `79.7%` compile / `28.0%` SE compile) + `Soup(α=0.35)` (**`15.2%` SE / `32.0%` SE `pass@5` / `41.8%` HE**), beating `1.5B` and `1.7B` on every metric.
-5. **Phase 4 — Release & Quantization (Next)**
-   Publish the winning `0.5B` weights (`bf16` + MLX / GGUF / CoreML quantizations) and full ablation model card on Hugging Face.
+5. **Phase 4 — Release & Quantization (Done)**
+   Published [`DavidOrtegit123/SwiftCoder-0.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR) on Hugging Face, exported Apple Silicon MLX `8-bit` (`523 MB`: `40.5%` HE / `77.2%` compile, `8.8%` SE) and `4-bit` (`276 MB`: `33.5%` HE, `7.2%` SE) quantizations, and verified all scores in Docker `swift:6.4` ([`release/MODEL_CARD.md`](release/MODEL_CARD.md)).
 
 ## Benchmarks (Held-Out Eval Only)
 
