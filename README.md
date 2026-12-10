@@ -4,37 +4,40 @@ Building a **sub-1B Qwen model specialized for Swift code generation** via compi
 
 ## Results (`Swift 6.4.3`, `-swift-version 5 -Onone`)
 
-| Model / Stage | Params | Thinking | SwiftEval-25 pass@1 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile | Mean tok |
+| Model / Stage | Params | Thinking | SwiftEval-25 pass@1 | SwiftEval-25 pass@5 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile |
 |---|---:|---|---:|---:|---:|---:|---:|
-| `qwen3.5-0.8b-nothink` *(baseline)* | 0.8B | `off` | 0.0% | 4.0% | 9.5% | 38.6% | 217 |
-| `qwen3-0.6b-nothink` *(baseline)* | 0.6B | `off` | 0.0% | 7.2% | 13.9% | 40.5% | 105 |
-| `qwen3-0.6b-think` *(baseline)* | 0.6B | `on` | 3.2% | 5.6% | 13.9% | 22.1% | 1272 |
-| `qwen2.5-coder-0.5b` *(selected base)* | 0.5B | `off` | 8.0% | 12.8% | 25.3% | 50.0% | 171 |
-| `qwen2.5-coder-0.5b-sft-v1` | 0.5B | `off` | 8.0% | 13.6% | 30.4% (+5.1) | 63.9% (+13.9) | 113 |
-| `qwen2.5-coder-0.5b-sft-v1-grpo-v1` | 0.5B | `off` | 8.0% | 13.6% | 30.4% (+5.1) | 67.7% (+17.7) | 112 |
-| **`qwen2.5-coder-0.5b-sft-v2`** | **0.5B** | `off` | **12.0%** (`pass@5` **16.0%**) | 16.0% | 33.5% (+8.2) | 65.2% (+15.2) | 148 |
-| **`qwen2.5-coder-0.5b-sft-v2-grpo-v2`** | **0.5B** | `off` | 6.4% | **18.4%** (+5.6) | **39.2%** (+13.9) | **73.4%** (+23.4) | 141 |
-| `qwen2.5-coder-0.5b-soup-a50` | 0.5B | `off` | 7.2% | **18.4%** | 38.0% (+12.7) | 72.2% (+22.2) | 130 |
-| `qwen2.5-coder-1.5b-ref` *(target to beat)* | 1.5B | `off` | 7.2% | 7.2% | 40.5% | 69.6% | 169 |
-| `qwen3-1.7b-nothink-ref` *(target to beat)* | 1.7B | `off` | 11.2% | 15.2% | 40.5% | 67.7% | 151 |
+| `qwen3.5-0.8b-nothink` *(baseline)* | 0.8B | `off` | 0.0% | — | 4.0% | 9.5% | 38.6% |
+| `qwen3-0.6b-nothink` *(baseline)* | 0.6B | `off` | 0.0% | — | 7.2% | 13.9% | 40.5% |
+| `qwen3-0.6b-think` *(baseline)* | 0.6B | `on` | 3.2% | — | 5.6% | 13.9% | 22.1% |
+| `qwen2.5-coder-0.5b` *(selected base)* | 0.5B | `off` | 8.0% | — | 12.8% | 25.3% | 50.0% |
+| `qwen2.5-coder-0.5b-sft-v1` | 0.5B | `off` | 8.0% | 8.0% | 13.6% | 30.4% (+5.1) | 63.9% (+13.9) |
+| `qwen2.5-coder-0.5b-sft-v2` | 0.5B | `off` | 12.0% | 16.0% | 16.0% | 33.5% (+8.2) | 65.2% (+15.2) |
+| `qwen2.5-coder-0.5b-sft-v2-grpo-v2` | 0.5B | `off` | 6.4% | 8.0% | 18.4% | 39.2% (+13.9) | 73.4% (+23.4) |
+| `qwen2.5-coder-0.5b-sft-v3` *(80/20 hybrid)* | 0.5B | `off` | 12.0% | 28.0% | 23.2% | 39.9% (+14.6) | 74.7% (+24.7) |
+| `qwen2.5-coder-0.5b-sft-v3-grpo-v3` *(40/60 RLVR)* | 0.5B | `off` | 11.2% | 16.0% | 28.0% | 41.1% (+15.8) | **79.7%** (+29.7) |
+| **`qwen2.5-coder-0.5b-soup-v3-a35` *(WINNER)*** | **0.5B** | `off` | **15.2%** (+7.2) | **32.0%** | **31.2%** (+18.4) | **41.8%** (+16.5) | **75.9%** (+25.9) |
+| `qwen2.5-coder-1.5b-ref` *(3× target)* | 1.5B | `off` | 7.2% | — | 7.2% | 40.5% | 69.6% |
+| `qwen3-1.7b-nothink-ref` *(3.4× target)* | 1.7B | `off` | 11.2% | — | 15.2% | 40.5% | 67.7% |
 
-**Key takeaways:**
-- **`0.5B SFT v2`** beats **both** `Qwen2.5-Coder-1.5B` (`7.2%`) and `Qwen3-1.7B` (`11.2%`) on **MacPaw SwiftEval-25** (`12.0%` `pass@1`, `16.0%` `pass@5`) after cutting `redeclaration` errors by **91%** (`46 → 4`).
-- **`0.5B GRPO v2`** jumps **`+13.9 pp`** on **HumanEval-Swift** (`25.3% → 39.2%`, within `1.3 pp` of 3.4× larger `Qwen3-1.7B`) and beats **both** `1.5B` and `1.7B` on compile rate across both benchmarks (`73.4%` HumanEval-Swift, `18.4%` SwiftEval-25).
-- Full analysis and error buckets: [`results/ablation_summary.md`](results/ablation_summary.md).
+**Headline result:**
+- **`0.5B Soup(SFT v3, GRPO v3, α=0.35)` (`494M` params)** strictly beats **both** `Qwen2.5-Coder-1.5B-Instruct` (`3×` larger) and `Qwen3-1.7B` (`3.4×` larger) on **every single metric across both held-out benchmarks**:
+  - **MacPaw SwiftEval-25:** **`15.2%` `pass@1`** (`2.1×` `1.5B`, `+4.0 pp` over `1.7B`), **`32.0%` `pass@5`**, **`31.2%` compile** (`4.3×` `1.5B`, `2.05×` `1.7B`).
+  - **MultiPL-E `humaneval-swift`:** **`41.8%` `pass@1`** (`+16.5 pp` over base, beating both `1.5B` & `1.7B` `40.5%`), **`75.9%` compile** (and `79.7%` on pure `GRPO v3`).
+- Built on an **80/20 hybrid budget**: ~80% free Hugging Face Swift corpora verified via parallel `swiftc` + `$4.31` off-peak DeepSeek API (`794` Docker-verified unit-test tasks) + `~27` total Google Colab L4 compute units across all experiments.
+- Full ablation analysis and error taxonomy: [`results/ablation_summary.md`](results/ablation_summary.md).
 
 ## Roadmap
 
 1. **Phase 0 — Water-Testing Baseline Sweep (Done)**
    Scored 6 baselines in Swift 6.4.3 and locked `Qwen/Qwen2.5-Coder-0.5B-Instruct` (`thinking=off`).
-2. **Phase 1 — Compiler-Verified Swift Dataset (Done — Rounds 1 & 2)**
-   Built `1,975` Swift-6.4.3-verified SFT rows (including `111` deterministic context splits + `32` 2-stage protocol tasks + `437` unit-test-verified `mbpp-swift` solutions + `800` `swiftc`-verified open HF Swift instructions) and `447` unit-tested RL problems, strictly deduplicated against held-out benchmarks via `data_gen/dedup.py`.
-3. **Phase 2 — Full `bf16` SFT (Done — v1 & v2)**
-   Trained full `bf16` SFT on Colab L4 (`sft-v1` → `30.4%` HE; `sft-v2` → `12.0%` SwiftEval-25 / `33.5%` HE).
-4. **Phase 3 — Compiler-Reward GRPO (RLVR) (Done — v1 & v2; Round 3 balanced RL optional)**
-   Trained live Swift 6.4.3 compiler + unit-test GRPO (`grpo-v2` → `39.2%` HE / `73.4%` HE compile / `18.4%` SwiftEval compile).
+2. **Phase 1 — Compiler-Verified Swift Data Engine (Done — Rounds 1–3)**
+   Built `5,367` Swift-6.4.3-verified 80/20 hybrid SFT rows + `1,184` unit-test-verified RL problems (`303` DeepSeek context/protocol + `491` DeepSeek algo + `390` `mbpp-swift`), strictly deduplicated against held-out benchmarks via `data_gen/dedup.py`.
+3. **Phase 2 — Full `bf16` SFT (Done — v1, v2, v3)**
+   Scaled from `30.4%` → `33.5%` → **`39.9%`** HumanEval-Swift and **`12.0%` (`28.0%` `pass@5`)** SwiftEval-25 on Colab L4.
+4. **Phase 3 — Compiler-Reward GRPO (RLVR) & Model Soup (Done — v1, v2, v3)**
+   Balanced `40/60` stratified GRPO v3 (`41.1%` HE / `79.7%` compile / `28.0%` SE compile) + `Soup(α=0.35)` (**`15.2%` SE / `32.0%` SE `pass@5` / `41.8%` HE**), beating `1.5B` and `1.7B` on every metric.
 5. **Phase 4 — Release & Quantization (Next)**
-   Optionally run Round 3 balanced protocol+algorithmic GRPO v3, then publish model card, weights, and MLX/CoreML/GGUF quantizations on Hugging Face.
+   Publish the winning `0.5B` weights (`bf16` + MLX / GGUF / CoreML quantizations) and full ablation model card on Hugging Face.
 
 ## Benchmarks (Held-Out Eval Only)
 
