@@ -25,7 +25,14 @@ from .benchmarks import (
     load_swifteval,
     strip_thinking,
 )
-from .sandbox import CompilePool, cleanup_job, run_binary, swift_version
+from .sandbox import (
+    CompilePool,
+    LocalCompilePool,
+    cleanup_job,
+    run_binary,
+    run_binary_local,
+    swift_version,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 RESULTS_DIR = REPO / "results"
@@ -75,10 +82,11 @@ def classify_compile_error(stderr: str) -> str:
 def score_file(
     in_path: Path,
     *,
-    pool: CompilePool,
+    pool: CompilePool | LocalCompilePool,
     swifteval_probs: dict[str, dict],
     humaneval_probs: dict[str, dict],
     flags: tuple[str, ...] = FLAGS_SWIFT5,
+    backend: str = "docker",
 ) -> dict:
     with open(in_path, "r", encoding="utf-8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
@@ -131,7 +139,10 @@ def score_file(
                     "error_bucket": bucket,
                     "detail": c.stderr[-500:],
                 }
-            res = run_binary(c.job_dir, image=pool.image)
+            if backend == "colab":
+                res = run_binary_local(c.job_dir)
+            else:
+                res = run_binary(c.job_dir, image=pool.image)
             passed = res.status == "ok" and PASS_MARKER in res.stdout
             if passed:
                 status = "pass"
@@ -262,10 +273,17 @@ def write_markdown_summary(reports: list[dict], out_path: Path, swift_ver: str) 
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Score Swift benchmark JSONL files in Docker.")
+    ap = argparse.ArgumentParser(description="Score Swift benchmark JSONL files in Docker or Linux Colab VM.")
     ap.add_argument("inputs", nargs="+", type=Path, help="JSONL files or directories containing JSONL files.")
-    ap.add_argument("--workers", type=int, default=4, help="Parallel Docker compile/run workers.")
+    ap.add_argument("--workers", type=int, default=4, help="Parallel compile/run workers.")
+    ap.add_argument("--backend", choices=["docker", "colab"], default="docker", help="Execution backend (docker on macOS; colab on disposable Linux VM).")
     ap.add_argument("--image", type=str, default=None, help="Override Docker Swift image.")
+    ap.add_argument(
+        "--out-dir",
+        type=Path,
+        default=RESULTS_DIR,
+        help="Directory for per-model JSON reports.",
+    )
     ap.add_argument(
         "--summary",
         type=Path,
@@ -285,21 +303,27 @@ def main() -> None:
 
     swifteval_probs = load_swifteval()
     humaneval_probs = load_humaneval_swift()
-    ver = swift_version(args.image)
-    print(f"Docker Swift toolchain: {ver}", flush=True)
+    ver = swift_version(args.image, backend=args.backend)
+    print(f"Swift toolchain ({args.backend}): {ver}", flush=True)
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    args.out_dir.mkdir(parents=True, exist_ok=True)
     reports: list[dict] = []
-    with CompilePool(workers=args.workers, image=args.image) as pool:
+    pool_ctx = (
+        LocalCompilePool(workers=args.workers)
+        if args.backend == "colab"
+        else CompilePool(workers=args.workers, image=args.image)
+    )
+    with pool_ctx as pool:
         for fpath in files:
             rep = score_file(
                 fpath,
                 pool=pool,
                 swifteval_probs=swifteval_probs,
                 humaneval_probs=humaneval_probs,
+                backend=args.backend,
             )
             rep["swift_version"] = ver
-            out_json = RESULTS_DIR / f"{rep['tag']}.json"
+            out_json = args.out_dir / f"{rep['tag']}.json"
             out_json.write_text(json.dumps(rep, indent=2), encoding="utf-8")
             reports.append(rep)
 

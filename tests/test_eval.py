@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 import unittest
 from pathlib import Path
+
+from eval.sandbox import LocalCompilePool, run_binary_local
 
 from eval.benchmarks import (
     PASS_MARKER,
@@ -93,6 +96,13 @@ class TestEvalHarness(unittest.TestCase):
         self.assertEqual(classify_compile_error("error: cannot subscript a value of type 'String' with an argument of type 'Int'"), "string_index")
         self.assertEqual(classify_compile_error("error: value of optional type 'Int?' must be unwrapped"), "optional_unwrap")
         self.assertEqual(classify_compile_error("error: type 'Foo' does not conform to protocol 'Bar'"), "protocol_conformance")
+
+    def test_colab_backend_blocked_on_macos(self) -> None:
+        if sys.platform != "linux":
+            with self.assertRaises(RuntimeError):
+                LocalCompilePool(workers=1)
+            with self.assertRaises(RuntimeError):
+                run_binary_local(Path("/tmp"))
 
     def test_notebook_valid_json_and_python(self) -> None:
         nb_path = REPO / "notebooks/01_baseline_sweep.ipynb"

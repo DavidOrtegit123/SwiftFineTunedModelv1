@@ -1,0 +1,57 @@
+{
+  "teacher": "Qwen/Qwen2.5-Coder-7B-Instruct",
+  "elapsed_min": 78.1,
+  "sft_total": 1124,
+  "sft_train": 1068,
+  "sft_val": 56,
+  "rl_problems": 444,
+  "sft_by_source": {
+    "mbpp_swift_verified": 270,
+    "opc_evol_swift": 214,
+    "magicoder_oss_swift": 497,
+    "opc_mceval_swift": 89,
+    "kodcode_swift": 46,
+    "idiomatic_swift": 8
+  },
+  "sft_by_category": {
+    "algorithms": 316,
+    "general_swift": 800,
+    "Algorithms in Swift": 2,
+    "Indirect Enums & Trees": 2,
+    "Protocols & Associated Types": 1,
+    "Generics & Collections": 1,
+    "String & Unicode": 1,
+    "Concurrency & Thread Safety": 1
+  },
+  "streams": {
+    "stream1_mbpp_swift": {
+      "fetched": 396,
+      "dedup_dropped": 6,
+      "clean_problems": 390,
+      "solved_verified": 270,
+      "rl_problems": 390
+    },
+    "stream2_public_swift": {
+      "raw_candidates": 6189,
+      "after_filter": 2400,
+      "dedup_dropped": 274,
+      "swiftc_verified": 800
+    },
+    "stream3_synthesized": {
+      "kodcode_attempted": 256,
+      "idiomatic_attempted": 184,
+      "parsed": 324,
+      "synth_dedup_dropped": 18,
+      "verified_pass": 54,
+      "by_source": {
+        "kodcode_swift": 46,
+        "idiomatic_swift": 8
+      },
+      "verify_statuses": {
+        "nonzero": 101,
+        "pass": 54,
+        "compile_error": 151
+      }
+    }
+  }
+}

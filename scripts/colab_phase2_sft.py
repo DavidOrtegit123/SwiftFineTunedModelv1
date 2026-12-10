@@ -1,0 +1,424 @@
+"""Phase 2: Full bf16 Supervised Fine-Tuning (SFT) + Swift 6.4 Benchmark Evaluation.
+
+Designed for sub-1B Qwen models (Qwen2.5-Coder-0.5B-Instruct, Qwen3-0.6B, Qwen3.5-0.8B)
+on Google Colab L4/A100 GPUs. Pure PyTorch + transformers (no trl/datasets version conflicts):
+  - Exact assistant-only cross-entropy loss masking
+  - Full bf16 weights + gradient checkpointing + AdamW + cosine LR schedule
+  - Best validation checkpointing
+  - Automatic post-SFT evaluation on SwiftEval-25 + HumanEval-Swift using Swift 6.4
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import gc
+import io
+import json
+import math
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+REPO_DIR = Path(__file__).resolve().parents[1]
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
+
+def load_base_model(model_id: str, dtype):
+    from transformers import AutoModelForCausalLM, AutoModelForImageTextToText
+
+    base_kwargs = {"attn_implementation": "sdpa", "trust_remote_code": True}
+    last_err = None
+    for cls in (AutoModelForCausalLM, AutoModelForImageTextToText):
+        for dtype_key in ("dtype", "torch_dtype"):
+            try:
+                return cls.from_pretrained(model_id, **{dtype_key: dtype}, **base_kwargs)
+            except TypeError as e:
+                last_err = e
+                continue
+            except (ValueError, KeyError) as e:
+                last_err = e
+                break
+    raise RuntimeError(f"Could not load {model_id}: {last_err}")
+
+
+def render_chat(tokenizer, messages: list[dict], *, add_generation_prompt: bool, thinking: str) -> str:
+    kwargs = {"tokenize": False, "add_generation_prompt": add_generation_prompt}
+    try:
+        return tokenizer.apply_chat_template(messages, enable_thinking=(thinking == "on"), **kwargs)
+    except TypeError:
+        return tokenizer.apply_chat_template(messages, **kwargs)
+
+
+def tokenize_sft_examples(
+    rows: list[dict],
+    tokenizer,
+    *,
+    thinking: str = "off",
+    max_seq_len: int = 2048,
+) -> list[tuple[list[int], list[int]]]:
+    """Build (input_ids, labels) pairs with prompt tokens masked to -100."""
+    dataset: list[tuple[list[int], list[int]]] = []
+    skipped = 0
+    for r in rows:
+        prompt_msgs = [
+            {"role": "system", "content": r["system"]},
+            {"role": "user", "content": r["user"]},
+        ]
+        full_msgs = prompt_msgs + [{"role": "assistant", "content": r["assistant"]}]
+        prompt_str = render_chat(tokenizer, prompt_msgs, add_generation_prompt=True, thinking=thinking)
+        full_str = render_chat(tokenizer, full_msgs, add_generation_prompt=False, thinking=thinking)
+
+        p_ids = tokenizer(prompt_str, add_special_tokens=False)["input_ids"]
+        f_ids = tokenizer(full_str, add_special_tokens=False)["input_ids"]
+        if len(f_ids) <= len(p_ids) + 4 or len(f_ids) > max_seq_len:
+            skipped += 1
+            continue
+        labels = [-100] * len(p_ids) + f_ids[len(p_ids) :]
+        dataset.append((f_ids, labels))
+    print(f"Tokenized {len(dataset)} examples (skipped {skipped} too-long/empty)", flush=True)
+    return dataset
+
+
+def make_batch(items: list[tuple[list[int], list[int]]], pad_id: int, device):
+    import torch
+
+    max_len = max(len(x[0]) for x in items)
+    # Round up to multiple of 8 for tensor-core efficiency
+    max_len = ((max_len + 7) // 8) * 8
+    input_ids = []
+    attn_mask = []
+    labels = []
+    for ids, labs in items:
+        pad = max_len - len(ids)
+        input_ids.append(ids + [pad_id] * pad)
+        attn_mask.append([1] * len(ids) + [0] * pad)
+        labels.append(labs + [-100] * pad)
+    return (
+        torch.tensor(input_ids, dtype=torch.long, device=device),
+        torch.tensor(attn_mask, dtype=torch.long, device=device),
+        torch.tensor(labels, dtype=torch.long, device=device),
+    )
+
+
+def evaluate_val_loss(model, val_data: list[tuple[list[int], list[int]]], pad_id: int, batch_size: int, device) -> float:
+    import torch
+
+    model.eval()
+    total_loss = 0.0
+    total_tokens = 0
+    with torch.no_grad():
+        for i in range(0, len(val_data), batch_size):
+            ids, mask, labs = make_batch(val_data[i : i + batch_size], pad_id, device)
+            out = model(input_ids=ids, attention_mask=mask, labels=labs)
+            n_tok = int((labs != -100).sum().item())
+            total_loss += float(out.loss.item()) * n_tok
+            total_tokens += n_tok
+    model.train()
+    return total_loss / max(1, total_tokens)
+
+
+def run_benchmark_eval(
+    model,
+    tokenizer,
+    *,
+    tag: str,
+    model_id: str,
+    thinking: str,
+    runs_dir: Path,
+    results_dir: Path,
+    workers: int,
+) -> dict:
+    import torch
+
+    prompts_path = REPO_DIR / "data/eval/baseline_prompts.jsonl"
+    prompts_by_bench: dict[str, list[dict]] = {}
+    with open(prompts_path, "r", encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                r = json.loads(line)
+                prompts_by_bench.setdefault(r["benchmark"], []).append(r)
+
+    bench_sampling = {
+        ("swifteval", "off"):       {"n": 5, "temp": 0.2, "top_p": 0.95, "top_k": 0},
+        ("swifteval", "on"):        {"n": 5, "temp": 0.6, "top_p": 0.95, "top_k": 20},
+        ("humaneval_swift", "off"): {"n": 1, "temp": 0.0, "top_p": 1.0,  "top_k": 0},
+        ("humaneval_swift", "on"):  {"n": 1, "temp": 0.6, "top_p": 0.95, "top_k": 20},
+    }
+    max_new_tokens = 2048 if thinking == "on" else 1024
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+    batch_size = 32 if (vram_gb >= 35 and thinking == "off") else (16 if thinking == "off" else 8)
+
+    model.eval()
+    if hasattr(model, "gradient_checkpointing_disable"):
+        model.gradient_checkpointing_disable()
+    if hasattr(model.config, "use_cache"):
+        model.config.use_cache = True
+    tokenizer.padding_side = "left"
+
+    out_rows = []
+    for bench, prompts in prompts_by_bench.items():
+        cfg = bench_sampling[(bench, thinking)]
+        n_samples, temp, top_p, top_k = cfg["n"], cfg["temp"], cfg["top_p"], cfg["top_k"]
+        torch.manual_seed(42)
+        torch.cuda.manual_seed_all(42)
+
+        jobs = [
+            (
+                p["problem_id"],
+                k,
+                render_chat(
+                    tokenizer,
+                    [{"role": "system", "content": p["system"]}, {"role": "user", "content": p["user"]}],
+                    add_generation_prompt=True,
+                    thinking=thinking,
+                ),
+            )
+            for p in prompts
+            for k in range(n_samples)
+        ]
+        gen_kwargs = {
+            "max_new_tokens": max_new_tokens,
+            "do_sample": temp > 0,
+            "pad_token_id": tokenizer.pad_token_id,
+            "eos_token_id": tokenizer.eos_token_id,
+        }
+        if temp > 0:
+            gen_kwargs["temperature"] = temp
+            gen_kwargs["top_p"] = top_p
+            if top_k > 0:
+                gen_kwargs["top_k"] = top_k
+
+        t_b = time.time()
+        bench_rows = []
+        for start in range(0, len(jobs), batch_size):
+            batch = jobs[start : start + batch_size]
+            enc = tokenizer([j[2] for j in batch], return_tensors="pt", padding=True).to(model.device)
+            in_len = enc["input_ids"].shape[1]
+            with torch.no_grad():
+                out_ids = model.generate(**enc, **gen_kwargs)
+            for idx, (pid, k, _) in enumerate(batch):
+                gen_ids = out_ids[idx][in_len:]
+                raw = tokenizer.decode(gen_ids, skip_special_tokens=False)
+                for tok in (tokenizer.eos_token, tokenizer.pad_token, "<|im_end|>", "<|endoftext|>", "<|im_start|>"):
+                    if tok:
+                        raw = raw.replace(tok, "")
+                bench_rows.append({
+                    "tag": tag,
+                    "model_id": model_id,
+                    "thinking": thinking,
+                    "benchmark": bench,
+                    "problem_id": pid,
+                    "sample": k,
+                    "text": raw.strip(),
+                    "gen_tokens": int((gen_ids != tokenizer.pad_token_id).sum().item()),
+                    "temp": temp,
+                    "top_p": top_p,
+                    "top_k": top_k,
+                    "max_new_tokens": max_new_tokens,
+                    "seed": 42,
+                })
+        secs = round(time.time() - t_b, 2)
+        for r in bench_rows:
+            r["bench_gen_seconds"] = secs
+        out_rows.extend(bench_rows)
+        print(f"  Generated [{tag} | {bench}]: {len(bench_rows)} samples in {secs:.1f}s", flush=True)
+
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    results_dir.mkdir(parents=True, exist_ok=True)
+    run_jsonl = runs_dir / f"{tag}.jsonl"
+    with open(run_jsonl, "w", encoding="utf-8") as f:
+        for r in out_rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+    swiftly_bin = Path.home() / ".local/share/swiftly/bin"
+    env = os.environ.copy()
+    if (swiftly_bin / "swift").exists():
+        env["PATH"] = f"{swiftly_bin}:{env.get('PATH', '')}"
+
+    summary_md = results_dir / f"{tag}_summary.md"
+    p = subprocess.run(
+        [
+            sys.executable, "-u", "-m", "eval.score", str(run_jsonl),
+            "--backend", "colab",
+            "--workers", str(workers),
+            "--out-dir", str(results_dir),
+            "--summary", str(summary_md),
+        ],
+        cwd=str(REPO_DIR),
+        env=env,
+    )
+    if p.returncode != 0:
+        raise RuntimeError(f"eval.score failed ({p.returncode})")
+    print("\n" + summary_md.read_text(encoding="utf-8"), flush=True)
+    return json.loads((results_dir / f"{tag}.json").read_text(encoding="utf-8"))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--base-model", required=True)
+    ap.add_argument("--tag", default="sft-v1")
+    ap.add_argument("--thinking", choices=["off", "on"], default="off")
+    ap.add_argument("--data-dir", type=Path, default=Path("/content/swift_data"))
+    ap.add_argument("--ckpt-dir", type=Path, default=Path("/content/checkpoints/sft"))
+    ap.add_argument("--results-dir", type=Path, default=Path("/content/results"))
+    ap.add_argument("--epochs", type=int, default=3)
+    ap.add_argument("--lr", type=float, default=2e-5)
+    ap.add_argument("--micro-batch", type=int, default=4)
+    ap.add_argument("--grad-accum", type=int, default=8)
+    ap.add_argument("--max-seq-len", type=int, default=2048)
+    ap.add_argument("--workers", type=int, default=min(8, max(2, os.cpu_count() or 4)))
+    ap.add_argument("--seed", type=int, default=42)
+    args = ap.parse_args()
+
+    import torch
+    from transformers import AutoTokenizer
+
+    assert torch.cuda.is_available(), "CUDA GPU required!"
+    torch.manual_seed(args.seed)
+    torch.cuda.manual_seed_all(args.seed)
+    random.seed(args.seed)
+
+    device = torch.device("cuda")
+    bf16_ok = torch.cuda.get_device_capability(0)[0] >= 8 and torch.cuda.is_bf16_supported()
+    dtype = torch.bfloat16 if bf16_ok else torch.float16
+    print(f"=== Phase 2 Full SFT: {args.base_model} ({dtype}) -> {args.tag} ===", flush=True)
+
+    train_rows = [json.loads(l) for l in open(args.data_dir / "sft_train.jsonl", encoding="utf-8") if l.strip()]
+    val_rows = [json.loads(l) for l in open(args.data_dir / "sft_val.jsonl", encoding="utf-8") if l.strip()]
+    print(f"Loaded SFT data: {len(train_rows)} train, {len(val_rows)} val", flush=True)
+
+    tokenizer = AutoTokenizer.from_pretrained(args.base_model, trust_remote_code=True)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+
+    train_data = tokenize_sft_examples(train_rows, tokenizer, thinking=args.thinking, max_seq_len=args.max_seq_len)
+    val_data = tokenize_sft_examples(val_rows, tokenizer, thinking=args.thinking, max_seq_len=args.max_seq_len)
+
+    model = load_base_model(args.base_model, dtype).to(device)
+    if hasattr(model.config, "use_cache"):
+        model.config.use_cache = False
+    if hasattr(model, "gradient_checkpointing_enable"):
+        model.gradient_checkpointing_enable()
+
+    n_params = sum(p.numel() for p in model.parameters())
+    print(f"Model parameters: {n_params / 1e6:.1f}M (100% trainable full bf16 SFT)", flush=True)
+
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
+    steps_per_epoch = math.ceil(len(train_data) / (args.micro_batch * args.grad_accum))
+    total_steps = max(1, steps_per_epoch * args.epochs)
+    warmup_steps = max(1, int(0.06 * total_steps))
+
+    def lr_lambda(step: int) -> float:
+        if step < warmup_steps:
+            return float(step + 1) / float(warmup_steps)
+        progress = float(step - warmup_steps) / float(max(1, total_steps - warmup_steps))
+        return max(0.05, 0.5 * (1.0 + math.cos(math.pi * progress)))
+
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
+
+    init_val = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device)
+    print(f"Initial val_loss (epoch 0): {init_val:.4f}", flush=True)
+
+    best_val = init_val
+    args.ckpt_dir.mkdir(parents=True, exist_ok=True)
+    best_dir = args.ckpt_dir / "best"
+    history = [{"epoch": 0, "val_loss": round(init_val, 4)}]
+
+    global_step = 0
+    t0 = time.time()
+    for epoch in range(1, args.epochs + 1):
+        model.train()
+        random.Random(args.seed + epoch).shuffle(train_data)
+        optimizer.zero_grad(set_to_none=True)
+        running_loss = 0.0
+        micro_count = 0
+        eff_batch = args.micro_batch * args.grad_accum
+
+        for batch_start in range(0, len(train_data), eff_batch):
+            chunk = train_data[batch_start : batch_start + eff_batch]
+            n_micro = math.ceil(len(chunk) / args.micro_batch)
+            step_loss = 0.0
+            for m_i in range(n_micro):
+                sub = chunk[m_i * args.micro_batch : (m_i + 1) * args.micro_batch]
+                ids, mask, labs = make_batch(sub, tokenizer.pad_token_id, device)
+                out = model(input_ids=ids, attention_mask=mask, labels=labs)
+                loss = out.loss / n_micro
+                loss.backward()
+                step_loss += float(loss.item())
+                micro_count += 1
+
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            scheduler.step()
+            optimizer.zero_grad(set_to_none=True)
+            global_step += 1
+            running_loss += step_loss
+
+            if global_step % 10 == 0 or global_step == total_steps:
+                cur_lr = scheduler.get_last_lr()[0]
+                print(
+                    f"  [ep {epoch}/{args.epochs} | step {global_step}/{total_steps}] "
+                    f"loss={step_loss:.4f} lr={cur_lr:.2e} ({(time.time() - t0) / 60:.1f}m)",
+                    flush=True,
+                )
+
+        val_loss = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device)
+        avg_train = running_loss / max(1, steps_per_epoch)
+        print(f"Epoch {epoch} complete: train_loss={avg_train:.4f}, val_loss={val_loss:.4f}", flush=True)
+        history.append({"epoch": epoch, "train_loss": round(avg_train, 4), "val_loss": round(val_loss, 4)})
+        if val_loss < best_val:
+            best_val = val_loss
+            model.save_pretrained(best_dir)
+            tokenizer.save_pretrained(best_dir)
+            print(f"  -> Saved new best checkpoint ({best_val:.4f}) to {best_dir}", flush=True)
+
+    final_dir = args.ckpt_dir / "final"
+    model.save_pretrained(final_dir)
+    tokenizer.save_pretrained(final_dir)
+
+    # Load best checkpoint for evaluation if saved
+    eval_dir = best_dir if (best_dir / "config.json").exists() else final_dir
+    print(f"\nEvaluating checkpoint {eval_dir} on SwiftEval-25 & HumanEval-Swift...", flush=True)
+    del model, optimizer, scheduler
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    eval_model = load_base_model(str(eval_dir), dtype).to(device)
+    rep = run_benchmark_eval(
+        eval_model,
+        tokenizer,
+        tag=args.tag,
+        model_id=f"{args.base_model}::SFT({eval_dir.name})",
+        thinking=args.thinking,
+        runs_dir=Path("/content/sft_runs"),
+        results_dir=args.results_dir,
+        workers=args.workers,
+    )
+    rep["sft_history"] = history
+    rep["sft_elapsed_min"] = round((time.time() - t0) / 60, 2)
+    (args.results_dir / f"{args.tag}.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
+
+    # Print compact base64 tarball of SFT result JSON + summary
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for name in (f"{args.tag}.json", f"{args.tag}_summary.md"):
+            p = args.results_dir / name
+            if p.exists():
+                tf.add(p, arcname=name)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    print("===BEGIN_SFT_RESULTS_B64===", flush=True)
+    for i in range(0, len(b64), 120):
+        print(b64[i : i + 120], flush=True)
+    print("===END_SFT_RESULTS_B64===", flush=True)
+    print("PHASE2_SFT_DONE", flush=True)
+
+
+if __name__ == "__main__":
+    main()

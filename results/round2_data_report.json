@@ -1,0 +1,37 @@
+{
+  "elapsed_min": 46.27,
+  "sft_train_rows": 1753,
+  "sft_val_rows": 66,
+  "rl_problems_total": 447,
+  "new_sft_added": 199,
+  "new_rl_added": 3,
+  "train_by_source": {
+    "opc_evol_swift": 201,
+    "mbpp_swift_retry_verified": 320,
+    "mbpp_swift_verified": 510,
+    "opc_mceval_swift": 85,
+    "magicoder_oss_swift": 475,
+    "kodcode_swift": 88,
+    "r2_context_swiftc_verified": 54,
+    "r2_context_unit_verified": 4,
+    "idiomatic_swift": 16
+  },
+  "details": {
+    "round2_context": {
+      "attempted": 184,
+      "compiled_designs": 32,
+      "unit_test_passed": 3,
+      "compile_only_no_redecl": 29,
+      "test_statuses": {
+        "compile_error": 17,
+        "nonzero": 10,
+        "pass": 3,
+        "bad_tests": 2
+      }
+    },
+    "mbpp_retry": {
+      "attempted": 269,
+      "recovered": 167
+    }
+  }
+}

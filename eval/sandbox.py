@@ -12,6 +12,7 @@ import queue
 import secrets
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -205,11 +206,155 @@ def run_binary(
     return RunResult(status=status, stdout=body, exit_code=code, stderr=err, seconds=secs)
 
 
+def _parse_nonce_output(
+    out: str, err: str, nonce: str, secs: float
+) -> RunResult:
+    parts = out.split(f"{nonce} BEGIN\n", 1)
+    if len(parts) < 2:
+        return RunResult("error", stderr=err, seconds=secs)
+    body, sep, tail = parts[1].rpartition(f"\n{nonce} EXIT=")
+    if not sep:
+        return RunResult("error", stderr=err, seconds=secs)
+    code_s, _, size_s = tail.split("\n", 1)[0].partition(" SIZE=")
+    code = int(code_s)
+    size = int(size_s or 0)
+
+    if code == 124:
+        status = "timeout"
+    elif code in (137, 152, 153):
+        status = "killed"
+    elif size > len(body.encode()):
+        status = "output_truncated"
+    elif code != 0:
+        status = "nonzero"
+    else:
+        status = "ok"
+    return RunResult(status=status, stdout=body, exit_code=code, stderr=err, seconds=secs)
+
+
+def _assert_colab_linux() -> None:
+    if sys.platform != "linux":
+        raise RuntimeError(
+            "The 'colab' backend is only permitted inside disposable Linux VMs "
+            "(never on macOS/host). Use the default 'docker' backend on macOS."
+        )
+
+
+class LocalCompilePool:
+    """Linux-only compile pool for disposable Colab VMs (never allowed on macOS)."""
+
+    def __init__(
+        self,
+        workers: int = 4,
+        compile_timeout_s: int = 60,
+    ):
+        _assert_colab_linux()
+        self.image = "colab-linux"
+        self.n = max(1, workers)
+        self.timeout_s = compile_timeout_s
+        self.root = Path(f"/tmp/swiftbench_jobs_{uuid.uuid4().hex[:8]}")
+        self.mc_root = Path(f"/tmp/swiftbench_mc_{uuid.uuid4().hex[:8]}")
+        self._free: queue.Queue[Path] = queue.Queue()
+
+    def __enter__(self) -> "LocalCompilePool":
+        _assert_colab_linux()
+        self.root.mkdir(parents=True, exist_ok=True)
+        for i in range(self.n):
+            mc = self.mc_root / f"w{i}"
+            mc.mkdir(parents=True, exist_ok=True)
+            self._free.put(mc)
+        return self
+
+    def __exit__(self, *exc) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+        shutil.rmtree(self.mc_root, ignore_errors=True)
+
+    def new_job(self, source: str) -> Path:
+        d = self.root / uuid.uuid4().hex[:16]
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "main.swift").write_text(source, encoding="utf-8")
+        return d
+
+    def compile(
+        self,
+        source: str,
+        flags: tuple[str, ...] = ("-swift-version", "5", "-Onone"),
+    ) -> CompileResult:
+        _assert_colab_linux()
+        job = self.new_job(source)
+        mc = self._free.get()
+        t0 = time.monotonic()
+        try:
+            p = subprocess.run(
+                [
+                    "timeout", "-s", "KILL", str(self.timeout_s),
+                    "swiftc", *flags,
+                    "-module-cache-path", str(mc),
+                    str(job / "main.swift"), "-o", str(job / "a.out"),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=self.timeout_s + 15,
+            )
+            timed_out = p.returncode == 137
+            return CompileResult(
+                p.returncode == 0,
+                job,
+                p.stderr[-8000:],
+                time.monotonic() - t0,
+                timed_out,
+            )
+        except subprocess.TimeoutExpired:
+            return CompileResult(False, job, "", time.monotonic() - t0, timed_out=True)
+        finally:
+            self._free.put(mc)
+
+
+def run_binary_local(
+    job_dir: Path,
+    *,
+    run_timeout_s: int = 5,
+    max_output_bytes: int = 1_048_576,
+    max_capture_bytes: int = 65_536,
+) -> RunResult:
+    """Execute job_dir/a.out inside a disposable Linux Colab VM with rlimits."""
+    _assert_colab_linux()
+    nonce = secrets.token_hex(8)
+    fsize_blocks = max(1, max_output_bytes // 512)
+    out_f = job_dir / "o"
+    err_f = job_dir / "e"
+    script = (
+        f"ulimit -t {run_timeout_s + 2} -f {fsize_blocks} 2>/dev/null || true; "
+        f"timeout -k 1 {run_timeout_s} '{job_dir}/a.out' </dev/null >'{out_f}' 2>'{err_f}'; c=$?; "
+        f"printf '{nonce} BEGIN\\n'; head -c {max_capture_bytes} '{out_f}'; "
+        f"printf '\\n{nonce} EXIT=%s SIZE=%s\\n' $c $(wc -c < '{out_f}'); "
+        f"head -c 4096 '{err_f}' >&2"
+    )
+    t0 = time.monotonic()
+    try:
+        p = subprocess.run(
+            ["/bin/sh", "-c", script],
+            capture_output=True,
+            timeout=run_timeout_s + 15,
+            cwd=str(job_dir),
+        )
+    except subprocess.TimeoutExpired:
+        return RunResult("timeout", seconds=time.monotonic() - t0)
+
+    out = p.stdout.decode(errors="replace")
+    err = p.stderr[:16384].decode(errors="replace")
+    return _parse_nonce_output(out, err, nonce, time.monotonic() - t0)
+
+
 def cleanup_job(job_dir: Path) -> None:
     shutil.rmtree(job_dir, ignore_errors=True)
 
 
-def swift_version(image: str | None = None) -> str:
+def swift_version(image: str | None = None, backend: str = "docker") -> str:
+    if backend == "colab":
+        _assert_colab_linux()
+        p = subprocess.run(["swift", "--version"], capture_output=True, text=True)
+        return p.stdout.splitlines()[0] if p.stdout else p.stderr.strip()
     img = resolve_image(image)
     p = subprocess.run(
         ["docker", "run", "--rm", "--network", "none", img, "swift", "--version"],
