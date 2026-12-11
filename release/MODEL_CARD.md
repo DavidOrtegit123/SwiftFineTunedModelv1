@@ -43,11 +43,17 @@ Evaluated strictly zero-shot in disposable `--network none` Swift `6.4.3` sandbo
 | **`+ Soup(SFT v3, GRPO v3, α=0.35)` *(this model)*** | **0.5B** | **15.2%** (`+7.2`) | **32.0%** (`8/25`) | **31.2%** (`+18.4`) | **41.8%** (`+16.5`) | **75.9%** (`+25.9`) |
 | *Ref: `Qwen/Qwen2.5-Coder-1.5B-Instruct`* | *1.5B (3×)* | *7.2%* | — | *7.2%* | *40.5%* | *69.6%* |
 | *Ref: `Qwen/Qwen3-1.7B` (`off`)* | *1.7B (3.4×)* | *11.2%* | — | *15.2%* | *40.5%* | *67.7%* |
+| *Ref: `codellama/CodeLlama-7b-Instruct-hf`* | *7B (14×)* | *17.6%* | *24.0%* | *24.8%* | *25.9%* | *60.1%* |
+| *Ref: `Qwen/Qwen3-4B` (`off`)* | *4B (8×)* | *20.0%* | *24.0%* | *24.0%* | *55.1%* | *79.8%* |
+| *Ref: `Qwen/Qwen2.5-Coder-3B-Instruct`* | *3B (6×)* | *22.4%* | *32.0%* | *27.2%* | *62.7%* | *81.0%* |
+| *Ref: `Qwen/Qwen2.5-Coder-7B-Instruct`* | *7B (14×)* | *35.2%* | *52.0%* | *40.0%* | *74.1%* | *93.0%* |
+| *Sister: [`SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR)* | *1.5B* | *17.6%* | *20.0%* | *29.6%* | *55.1%* | *82.3%* |
 
 ### Highlights
-- **SwiftEval-25 (`n=5`, `temp=0.2`):** **`15.2%` `pass@1`** (`2.1×` `1.5B`, `+4.0 pp` over `1.7B`), **`32.0%` `pass@5`**, and **`31.2%` compile rate** (`4.3×` `1.5B`, `2.05×` `1.7B`).
-- **MultiPL-E `humaneval-swift` (`n=1`, greedy):** **`41.8%` `pass@1`** (`+16.5 pp` over base `0.5B`, beating both `1.5B` & `1.7B` at `40.5%`) and **`75.9%` compile rate** (`+25.9 pp` over base).
+- **SwiftEval-25 (`n=5`, `temp=0.2`):** **`15.2%` `pass@1`** (`2.1×` `1.5B`, `+4.0 pp` over `1.7B`), **`32.0%` `pass@5`** (tying `Qwen2.5-Coder-3B` and beating `Qwen3-4B` & `CodeLlama-7B`), and **`31.2%` compile rate** (`4.3×` `1.5B`, beating `Qwen2.5-Coder-3B` `27.2%`, `Qwen3-4B` `24.0%`, and `CodeLlama-7B` `24.8%`).
+- **MultiPL-E `humaneval-swift` (`n=1`, greedy):** **`41.8%` `pass@1`** (`+16.5 pp` over base `0.5B`, beating `1.5B`/`1.7B` at `40.5%` and `CodeLlama-7B-Instruct` by **`+15.9 pp`**) and **`75.9%` compile rate** (`+25.9 pp` over base).
 - **Compact & fast:** `955 MB` in `bf16`, `523 MB` in MLX 8-bit, `276 MB` in MLX 4-bit — runs locally at ~150+ tok/s on Apple Silicon.
+- **Scaled sibling:** Need higher single-function accuracy? See [`DavidOrtegit123/SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR) (`55.1%` HumanEval-Swift, `82.3%` compile).
 
 ## Quantization Sensitivity (Apple Silicon MLX, Docker `swift:6.4` Verified)
 
