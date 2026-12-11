@@ -137,7 +137,13 @@ def run_benchmark_eval(
 ) -> dict:
     import torch
 
+    he_path = REPO_DIR / "data/eval/humaneval_swift.jsonl"
+    if not he_path.exists():
+        subprocess.run([sys.executable, "-m", "eval.fetch_humaneval_swift"], cwd=str(REPO_DIR), check=True)
     prompts_path = REPO_DIR / "data/eval/baseline_prompts.jsonl"
+    if not prompts_path.exists():
+        subprocess.run([sys.executable, "-m", "eval.benchmarks", "export"], cwd=str(REPO_DIR), check=True)
+
     prompts_by_bench: dict[str, list[dict]] = {}
     with open(prompts_path, "r", encoding="utf-8") as f:
         for line in f:
@@ -153,7 +159,15 @@ def run_benchmark_eval(
     }
     max_new_tokens = 2048 if thinking == "on" else 1024
     vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
-    batch_size = 32 if (vram_gb >= 35 and thinking == "off") else (16 if thinking == "off" else 8)
+    n_params_b = sum(p.numel() for p in model.parameters()) / 1e9
+    if thinking == "on":
+        batch_size = 8 if vram_gb >= 35 else 4
+    elif n_params_b >= 2.5:
+        batch_size = 16 if vram_gb >= 35 else 8
+    elif n_params_b >= 1.2:
+        batch_size = 24 if vram_gb >= 35 else 12
+    else:
+        batch_size = 32 if vram_gb >= 35 else 16
 
     model.eval()
     if hasattr(model, "gradient_checkpointing_disable"):
@@ -197,12 +211,22 @@ def run_benchmark_eval(
 
         t_b = time.time()
         bench_rows = []
-        for start in range(0, len(jobs), batch_size):
-            batch = jobs[start : start + batch_size]
-            enc = tokenizer([j[2] for j in batch], return_tensors="pt", padding=True).to(model.device)
-            in_len = enc["input_ids"].shape[1]
-            with torch.no_grad():
-                out_ids = model.generate(**enc, **gen_kwargs)
+        idx_pos = 0
+        cur_bs = batch_size
+        while idx_pos < len(jobs):
+            batch = jobs[idx_pos : idx_pos + cur_bs]
+            try:
+                enc = tokenizer([j[2] for j in batch], return_tensors="pt", padding=True).to(model.device)
+                in_len = enc["input_ids"].shape[1]
+                with torch.no_grad():
+                    out_ids = model.generate(**enc, **gen_kwargs)
+            except torch.cuda.OutOfMemoryError:
+                torch.cuda.empty_cache()
+                if cur_bs == 1:
+                    raise
+                cur_bs = max(1, cur_bs // 2)
+                print(f"  [OOM] eval batch_size -> {cur_bs} for {tag}", flush=True)
+                continue
             for idx, (pid, k, _) in enumerate(batch):
                 gen_ids = out_ids[idx][in_len:]
                 raw = tokenizer.decode(gen_ids, skip_special_tokens=False)
@@ -224,6 +248,7 @@ def run_benchmark_eval(
                     "max_new_tokens": max_new_tokens,
                     "seed": 42,
                 })
+            idx_pos += len(batch)
         secs = round(time.time() - t_b, 2)
         for r in bench_rows:
             r["bench_gen_seconds"] = secs
@@ -257,7 +282,17 @@ def run_benchmark_eval(
     if p.returncode != 0:
         raise RuntimeError(f"eval.score failed ({p.returncode})")
     print("\n" + summary_md.read_text(encoding="utf-8"), flush=True)
-    return json.loads((results_dir / f"{tag}.json").read_text(encoding="utf-8"))
+    rep = json.loads((results_dir / f"{tag}.json").read_text(encoding="utf-8"))
+    se = rep.get("benchmarks", {}).get("swifteval", {})
+    he = rep.get("benchmarks", {}).get("humaneval_swift", {})
+    pad = " " * 55
+    print(
+        f"{pad}[SCORED] {tag}: SE p@1={se.get('pass_at_1', 0)*100:.1f}% "
+        f"p@5={se.get('pass_at_5', 0)*100:.1f}% comp={se.get('compile_rate', 0)*100:.1f}% | "
+        f"HE p@1={he.get('pass_at_1', 0)*100:.1f}% comp={he.get('compile_rate', 0)*100:.1f}%",
+        flush=True,
+    )
+    return rep
 
 
 def main() -> None:
@@ -311,7 +346,10 @@ def main() -> None:
     n_params = sum(p.numel() for p in model.parameters())
     print(f"Model parameters: {n_params / 1e6:.1f}M (100% trainable full bf16 SFT)", flush=True)
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
+    try:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
+    except Exception:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
     steps_per_epoch = math.ceil(len(train_data) / (args.micro_batch * args.grad_accum))
     total_steps = max(1, steps_per_epoch * args.epochs)
     warmup_steps = max(1, int(0.06 * total_steps))

@@ -113,6 +113,7 @@ def main() -> None:
     ap.add_argument("--temp", type=float, default=0.8)
     ap.add_argument("--workers", type=int, default=min(8, max(2, os.cpu_count() or 4)))
     ap.add_argument("--context-ratio", type=float, default=0.40, help="Target fraction of context-given RL tasks per step when both pools exist.")
+    ap.add_argument("--offload-ref", choices=["auto", "always", "never"], default="auto", help="Keep frozen ref_model on CPU except during ref logprob forward pass (saves 3-6 GB VRAM for 1.5B/3B).")
     ap.add_argument("--backup-dir", type=Path, default=None, help="Optional Google Drive directory to mirror checkpoint and results.")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
@@ -154,7 +155,6 @@ def main() -> None:
     algo_q: list[dict] = []
     all_q: list[dict] = []
     vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
-    gen_chunk = 32 if vram_gb >= 35 else 16
 
     tokenizer = AutoTokenizer.from_pretrained(str(args.sft_ckpt), trust_remote_code=True)
     tokenizer.padding_side = "left"
@@ -162,12 +162,32 @@ def main() -> None:
         tokenizer.pad_token = tokenizer.eos_token
 
     policy = load_base_model(str(args.sft_ckpt), dtype).to(device)
-    ref_model = load_base_model(str(args.sft_ckpt), dtype).to(device)
+    n_params_b = sum(p.numel() for p in policy.parameters()) / 1e9
+    offload_ref = (args.offload_ref == "always") or (
+        args.offload_ref == "auto" and (vram_gb < 35 or n_params_b >= 1.2)
+    )
+    if n_params_b >= 2.5:
+        gen_chunk = 10 if vram_gb >= 35 else 5
+    elif n_params_b >= 1.2:
+        gen_chunk = 20 if vram_gb >= 35 else 8
+    else:
+        gen_chunk = 32 if vram_gb >= 35 else 16
+
+    ref_model = load_base_model(str(args.sft_ckpt), dtype)
+    if not offload_ref:
+        ref_model = ref_model.to(device)
     ref_model.eval()
     for p in ref_model.parameters():
         p.requires_grad_(False)
+    print(
+        f"Policy: {n_params_b:.2f}B params | VRAM={vram_gb:.1f} GB | gen_chunk={gen_chunk} | offload_ref={offload_ref}",
+        flush=True,
+    )
 
-    optimizer = torch.optim.AdamW(policy.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
+    try:
+        optimizer = torch.optim.AdamW(policy.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
+    except Exception:
+        optimizer = torch.optim.AdamW(policy.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, args.steps), eta_min=args.lr * 0.1)
 
     logs = []
@@ -205,24 +225,33 @@ def main() -> None:
             expanded_prompts = [rp for rp in rendered_prompts for _ in range(args.group_size)]
             expanded_probs = [p for p in batch_probs for _ in range(args.group_size)]
 
-            # Generate in chunks of 16 to avoid VRAM spikes on L4
+            # Generate in VRAM-safe chunks with automatic OOM halving
             rollout_prompt_ids: list[list[int]] = []
             rollout_comp_ids: list[list[int]] = []
             rollout_texts: list[str] = []
-            for gs in range(0, len(expanded_prompts), gen_chunk):
+            gs = 0
+            while gs < len(expanded_prompts):
                 sub_p = expanded_prompts[gs : gs + gen_chunk]
-                enc = tokenizer(sub_p, return_tensors="pt", padding=True).to(device)
-                in_len = enc["input_ids"].shape[1]
-                with torch.no_grad():
-                    out_ids = policy.generate(
-                        **enc,
-                        max_new_tokens=args.max_new_tokens,
-                        do_sample=True,
-                        temperature=args.temp,
-                        top_p=0.95,
-                        pad_token_id=tokenizer.pad_token_id,
-                        eos_token_id=tokenizer.eos_token_id,
-                    )
+                try:
+                    enc = tokenizer(sub_p, return_tensors="pt", padding=True).to(device)
+                    in_len = enc["input_ids"].shape[1]
+                    with torch.no_grad():
+                        out_ids = policy.generate(
+                            **enc,
+                            max_new_tokens=args.max_new_tokens,
+                            do_sample=True,
+                            temperature=args.temp,
+                            top_p=0.95,
+                            pad_token_id=tokenizer.pad_token_id,
+                            eos_token_id=tokenizer.eos_token_id,
+                        )
+                except torch.cuda.OutOfMemoryError:
+                    torch.cuda.empty_cache()
+                    if gen_chunk == 1:
+                        raise
+                    gen_chunk = max(1, gen_chunk // 2)
+                    print(f"  [OOM] GRPO gen_chunk -> {gen_chunk}", flush=True)
+                    continue
                 for i in range(len(sub_p)):
                     # Trim left-padding from prompt using attention_mask (safe even if pad_token == eos_token)
                     p_ids = [
@@ -242,6 +271,7 @@ def main() -> None:
                     rollout_comp_ids.append(comp_ids)
                     txt = tokenizer.decode(comp_ids, skip_special_tokens=True)
                     rollout_texts.append(txt)
+                gs += len(sub_p)
 
             # 2. Parallel Swift 6.4 compiler + unit-test reward scoring
             with ThreadPoolExecutor(max_workers=args.workers) as ex:
@@ -288,7 +318,7 @@ def main() -> None:
                 logs.append({"step": step, "rew": round(mean_rew, 4), "compile": round(comp_rate, 4), "pass": round(pass_rate, 4), "active": 0})
                 continue
 
-            # 4. Precompute ref logprobs (and old policy logprobs == current policy before step)
+            # 4. Precompute old policy logprobs, then frozen ref logprobs (with optional CPU offload)
             ref_lps = []
             old_lps = []
             full_seqs = []
@@ -301,7 +331,14 @@ def main() -> None:
                     full_seqs.append(seq)
                     p_lens.append(len(p_ids))
                     old_lps.append(sequence_token_logprobs(policy, seq, len(p_ids)).detach())
-                    ref_lps.append(sequence_token_logprobs(ref_model, seq, len(p_ids)).detach())
+
+                if offload_ref:
+                    ref_model.to(device)
+                for seq, p_len in zip(full_seqs, p_lens):
+                    ref_lps.append(sequence_token_logprobs(ref_model, seq, p_len).detach())
+                if offload_ref:
+                    ref_model.to("cpu")
+                    torch.cuda.empty_cache()
 
             # 5. GRPO policy update (multi-epoch PPO clip with gradient checkpointing)
             policy.train()
