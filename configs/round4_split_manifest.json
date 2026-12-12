@@ -1,0 +1,99 @@
+{
+  "schema_version": "round4.split_manifest.v1",
+  "status": "rules_frozen_pre_synthesis",
+  "created_utc": "2026-12-12T01:34:45.834836+00:00",
+  "rules_frozen": true,
+  "families_frozen": false,
+  "families_frozen_utc": null,
+  "assignment_rules": {
+    "algorithm": "sha256_stratified_quota_v1",
+    "salt": "swiftcoder-round4-split-v1",
+    "stratify_by": [
+      "track",
+      "category"
+    ],
+    "quotas": {
+      "private_dev_target": 100,
+      "sealed_test_target": 100,
+      "track_ratio": {
+        "context_unit": 0.5,
+        "algo_unit": 0.5
+      },
+      "protect_holdouts_on_low_yield": true
+    },
+    "family_grouping": [
+      "explicit_family_id",
+      "lineage_keys(base_family_id,root_id,parent_id,origin_id,source_id)",
+      "derivation_suffix_normalization(v,var,variant,repair,fix,ctxsplit,split,copy,dup,w)",
+      "union_find_content_collision(exact_hashes,prompt_6grams,prompt_jaccard,prompt_containment,code_7grams,code_5gram_containment,decl_signatures)"
+    ],
+    "holdout_eligibility": {
+      "require_independent_verification": true,
+      "exclude_repaired_tasks": true,
+      "exclude_train_only_tasks": true,
+      "exclude_public_eval_overlap": true,
+      "exclude_prior_v3_overlap": true
+    },
+    "holdout_isolation": {
+      "forbidden_purposes": [
+        "sft_train",
+        "rl_train",
+        "repair_train",
+        "calibration",
+        "teacher_prompt",
+        "context_split_train"
+      ],
+      "freeze_ids_before_augmentation": true
+    }
+  },
+  "sealed_guard": {
+    "sealed_eval_locked": true,
+    "allow_sealed_scoring": false,
+    "max_sealed_evaluations": 1,
+    "requires_astra_finalist_lock": true
+  },
+  "eval_config": {
+    "path": "configs/round4_eval_config.json",
+    "config_hash": "e698c8361dd3b083652e7b0685a939cf98cbca99936f8d8c7a148405ab3c3157"
+  },
+  "reference_corpora": {
+    "public_eval": {
+      "baseline_prompts": {
+        "path": "data/eval/baseline_prompts.jsonl",
+        "rows": 183,
+        "sha256": "99a3d5ac4cabc35e1d8786f2bc782e88a08778733ddf3df4f1b83ea2daf4c5be"
+      },
+      "humaneval_swift": {
+        "path": "data/eval/humaneval_swift.jsonl",
+        "rows": 158,
+        "sha256": "155f62416db89820af49fb9be004b6c4b2be74d8e7a708d606c21cd3b9c75683"
+      },
+      "swifteval": {
+        "path": "data/eval/swifteval/problems.jsonl",
+        "rows": 28,
+        "sha256": "9227528161db29a5b9723ff6e2676a3ee20760d99f4106581dd8337d88965ebb"
+      }
+    },
+    "prior_v3": {
+      "v3_deepseek_rl": {
+        "path": "data/synth/round3/r3_deepseek_rl.jsonl",
+        "rows": 794,
+        "sha256": "e6b21c61aeac9286cb7ebc0dc180b769ce410362feb63046cd04e6ef9d797603"
+      },
+      "v3_deepseek_sft": {
+        "path": "data/synth/round3/r3_deepseek_sft.jsonl",
+        "rows": 794,
+        "sha256": "9c83d4d412ddca382e61353aafbfe9a11fa4290c329fa676ca4bc25bfe3fb711"
+      }
+    }
+  },
+  "population_report": null,
+  "split_counts": {
+    "private_dev": 0,
+    "sealed_test": 0,
+    "train": 0
+  },
+  "stratum_counts": {},
+  "families": {},
+  "manifest_hash": "86727ed20ea0d847dafd7ff5ebad733d24c7b740a0db872e4b636f82178b0c6b"
+}

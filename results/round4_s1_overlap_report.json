@@ -1,0 +1,93 @@
+{
+  "schema_version": "round4.overlap_report.v1",
+  "created_utc": "2026-12-12T01:38:20.818877+00:00",
+  "passed": true,
+  "fail_closed": true,
+  "manifest_status": "rules_frozen_pre_synthesis",
+  "manifest_hash": "86727ed20ea0d847dafd7ff5ebad733d24c7b740a0db872e4b636f82178b0c6b",
+  "public_eval_reference": {
+    "counts": {
+      "swifteval": 28,
+      "humaneval_swift": 158,
+      "baseline_prompts": 183
+    },
+    "hashes": {
+      "swifteval": "9227528161db29a5b9723ff6e2676a3ee20760d99f4106581dd8337d88965ebb",
+      "humaneval_swift": "155f62416db89820af49fb9be004b6c4b2be74d8e7a708d606c21cd3b9c75683",
+      "baseline_prompts": "99a3d5ac4cabc35e1d8786f2bc782e88a08778733ddf3df4f1b83ea2daf4c5be"
+    }
+  },
+  "v3_historical_audit": {
+    "files": {
+      "v3_deepseek_rl": {
+        "rows": 794,
+        "sha256": "e6b21c61aeac9286cb7ebc0dc180b769ce410362feb63046cd04e6ef9d797603"
+      },
+      "v3_deepseek_sft": {
+        "rows": 794,
+        "sha256": "9c83d4d412ddca382e61353aafbfe9a11fa4290c329fa676ca4bc25bfe3fb711"
+      }
+    },
+    "sft_vs_rl_shared_ids": 794,
+    "public_eval_findings": {
+      "v3_deepseek_rl": {
+        "count": 2,
+        "samples": [
+          {
+            "id": "r3_algo_0152",
+            "reason": "canonical_identifier_match:ishappy:humaneval:HumanEval_80_is_happy"
+          },
+          {
+            "id": "r3_algo_0471",
+            "reason": "canonical_identifier_match:ishappy:humaneval:HumanEval_80_is_happy"
+          }
+        ]
+      },
+      "v3_deepseek_sft": {
+        "count": 9,
+        "samples": [
+          {
+            "id": "r3_algo_0019",
+            "reason": "combined_ngram_overlap:humaneval:HumanEval_105_by_length:4"
+          },
+          {
+            "id": "r3_algo_0152",
+            "reason": "canonical_identifier_match:ishappy:humaneval:HumanEval_80_is_happy"
+          },
+          {
+            "id": "r3_algo_0172",
+            "reason": "combined_ngram_overlap:humaneval:HumanEval_19_sort_numbers:4"
+          },
+          {
+            "id": "r3_ctx_0284",
+            "reason": "canonical_identifier_match:splitwords:humaneval:HumanEval_125_split_words"
+          },
+          {
+            "id": "r3_algo_0413",
+            "reason": "combined_ngram_overlap:humaneval:HumanEval_105_by_length:4"
+          },
+          {
+            "id": "r3_algo_0471",
+            "reason": "canonical_identifier_match:ishappy:humaneval:HumanEval_80_is_happy"
+          },
+          {
+            "id": "r3_algo_0567",
+            "reason": "combined_ngram_overlap:humaneval:HumanEval_105_by_length:4"
+          },
+          {
+            "id": "r3_algo_0636",
+            "reason": "canonical_identifier_match:ispalindrome:humaneval:HumanEval_48_is_palindrome"
+          },
+          {
+            "id": "r3_algo_0689",
+            "reason": "combined_ngram_overlap:humaneval:HumanEval_105_by_length:4"
+          }
+        ]
+      }
+    }
+  },
+  "round4_splits": {},
+  "cross_split_overlaps": {},
+  "violation_count": 0,
+  "violations": []
+}
