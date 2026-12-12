@@ -40,6 +40,13 @@ from eval.sandbox import LocalCompilePool, cleanup_job, run_binary_local, swift_
 from scripts.colab_phase1_data import assemble_unit_test_swift
 from scripts.colab_phase2_sft import load_base_model, render_chat, run_benchmark_eval
 from scripts.colab_round2_data import has_redeclaration
+from scripts.lora_utils import (
+    apply_lora,
+    disable_lora,
+    enable_grad_checkpointing,
+    merge_lora_inplace,
+    trainable_parameters,
+)
 
 FLAGS_SWIFT5 = ("-swift-version", "5", "-Onone")
 
@@ -105,12 +112,17 @@ def main() -> None:
     ap.add_argument("--prompts-per-step", type=int, default=4)
     ap.add_argument("--group-size", type=int, default=8)
     ap.add_argument("--lr", type=float, default=1e-5)
+    ap.add_argument("--warmup-steps", type=int, default=3, help="Linear LR warmup steps to prevent step-1 KL spikes.")
+    ap.add_argument("--max-kl", type=float, default=0.15, help="Skip extra PPO epochs on a step if KL exceeds this threshold (<=0 disables).")
     ap.add_argument("--kl-beta", type=float, default=0.015)
     ap.add_argument("--clip-eps", type=float, default=0.2)
     ap.add_argument("--ppo-epochs", type=int, default=2)
     ap.add_argument("--compile-reward", type=float, default=0.15)
     ap.add_argument("--max-new-tokens", type=int, default=768)
     ap.add_argument("--temp", type=float, default=0.8)
+    ap.add_argument("--lora", action="store_true", help="Train LoRA adapters on top of frozen SFT base (disable_lora gives exact ref_model at zero extra VRAM).")
+    ap.add_argument("--lora-r", type=int, default=64)
+    ap.add_argument("--lora-alpha", type=float, default=128.0)
     ap.add_argument("--workers", type=int, default=min(8, max(2, os.cpu_count() or 4)))
     ap.add_argument("--context-ratio", type=float, default=0.40, help="Target fraction of context-given RL tasks per step when both pools exist.")
     ap.add_argument("--offload-ref", choices=["auto", "always", "never"], default="auto", help="Keep frozen ref_model on CPU except during ref logprob forward pass (saves 3-6 GB VRAM for 1.5B/3B).")
@@ -163,32 +175,60 @@ def main() -> None:
 
     policy = load_base_model(str(args.sft_ckpt), dtype).to(device)
     n_params_b = sum(p.numel() for p in policy.parameters()) / 1e9
-    offload_ref = (args.offload_ref == "always") or (
-        args.offload_ref == "auto" and (vram_gb < 35 or n_params_b >= 1.2)
-    )
-    if n_params_b >= 2.5:
-        gen_chunk = 10 if vram_gb >= 35 else 5
-    elif n_params_b >= 1.2:
-        gen_chunk = 20 if vram_gb >= 35 else 8
+    if args.lora:
+        n_wrapped, n_trainable = apply_lora(policy, r=args.lora_r, alpha=args.lora_alpha, dropout=0.0)
+        offload_ref = False
+        ref_model = None
+        if n_params_b >= 2.5:
+            gen_chunk = 16 if vram_gb >= 35 else 8
+        elif n_params_b >= 1.2:
+            gen_chunk = 24 if vram_gb >= 35 else 12
+        else:
+            gen_chunk = 32 if vram_gb >= 35 else 16
+        print(
+            f"Policy: {n_params_b:.2f}B params (LoRA r={args.lora_r}/a={args.lora_alpha:g}, "
+            f"{n_wrapped} layers, {n_trainable / 1e6:.1f}M trainable) | VRAM={vram_gb:.1f} GB | "
+            f"gen_chunk={gen_chunk} | ref=shared_base(disable_lora)",
+            flush=True,
+        )
     else:
-        gen_chunk = 32 if vram_gb >= 35 else 16
+        offload_ref = (args.offload_ref == "always") or (
+            args.offload_ref == "auto" and (vram_gb < 35 or n_params_b >= 1.2)
+        )
+        if n_params_b >= 2.5:
+            gen_chunk = 10 if vram_gb >= 35 else 5
+        elif n_params_b >= 1.2:
+            gen_chunk = 20 if vram_gb >= 35 else 8
+        else:
+            gen_chunk = 32 if vram_gb >= 35 else 16
 
-    ref_model = load_base_model(str(args.sft_ckpt), dtype)
-    if not offload_ref:
-        ref_model = ref_model.to(device)
-    ref_model.eval()
-    for p in ref_model.parameters():
-        p.requires_grad_(False)
-    print(
-        f"Policy: {n_params_b:.2f}B params | VRAM={vram_gb:.1f} GB | gen_chunk={gen_chunk} | offload_ref={offload_ref}",
-        flush=True,
-    )
+        ref_model = load_base_model(str(args.sft_ckpt), dtype)
+        if not offload_ref:
+            ref_model = ref_model.to(device)
+        ref_model.eval()
+        for p in ref_model.parameters():
+            p.requires_grad_(False)
+        print(
+            f"Policy: {n_params_b:.2f}B params | VRAM={vram_gb:.1f} GB | gen_chunk={gen_chunk} | offload_ref={offload_ref}",
+            flush=True,
+        )
 
+    opt_params = trainable_parameters(policy)
     try:
-        optimizer = torch.optim.AdamW(policy.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
+        optimizer = torch.optim.AdamW(opt_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
     except Exception:
-        optimizer = torch.optim.AdamW(policy.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, args.steps), eta_min=args.lr * 0.1)
+        optimizer = torch.optim.AdamW(opt_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
+
+    warmup_steps = max(0, min(args.warmup_steps, args.steps))
+
+    def _grpo_lr_lambda(step_idx: int) -> float:
+        if warmup_steps > 0 and step_idx < warmup_steps:
+            return float(step_idx + 1) / float(warmup_steps)
+        denom = max(1, args.steps - warmup_steps)
+        progress = min(1.0, float(step_idx - warmup_steps) / float(denom))
+        return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * progress))
+
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, _grpo_lr_lambda)
 
     logs = []
     t0 = time.time()
@@ -332,20 +372,24 @@ def main() -> None:
                     p_lens.append(len(p_ids))
                     old_lps.append(sequence_token_logprobs(policy, seq, len(p_ids)).detach())
 
-                if offload_ref:
-                    ref_model.to(device)
-                for seq, p_len in zip(full_seqs, p_lens):
-                    ref_lps.append(sequence_token_logprobs(ref_model, seq, p_len).detach())
-                if offload_ref:
-                    ref_model.to("cpu")
-                    torch.cuda.empty_cache()
+                if args.lora:
+                    with disable_lora(policy):
+                        for seq, p_len in zip(full_seqs, p_lens):
+                            ref_lps.append(sequence_token_logprobs(policy, seq, p_len).detach())
+                else:
+                    if offload_ref:
+                        ref_model.to(device)
+                    for seq, p_len in zip(full_seqs, p_lens):
+                        ref_lps.append(sequence_token_logprobs(ref_model, seq, p_len).detach())
+                    if offload_ref:
+                        ref_model.to("cpu")
+                        torch.cuda.empty_cache()
 
             # 5. GRPO policy update (multi-epoch PPO clip with gradient checkpointing)
             policy.train()
             if hasattr(policy.config, "use_cache"):
                 policy.config.use_cache = False
-            if hasattr(policy, "gradient_checkpointing_enable"):
-                policy.gradient_checkpointing_enable()
+            enable_grad_checkpointing(policy)
 
             total_kl = 0.0
             total_loss_val = 0.0
@@ -375,11 +419,17 @@ def main() -> None:
                     ep_kl += float(kl.mean().item()) / n_act
                     ep_loss += float(seq_loss.item())
 
-                torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
+                torch.nn.utils.clip_grad_norm_(opt_params, 1.0)
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
                 total_kl = ep_kl
                 total_loss_val = ep_loss
+                if _ppo_ep + 1 < args.ppo_epochs and args.max_kl > 0 and ep_kl > args.max_kl:
+                    print(
+                        f"  [step {step:03d}] [kl-guard] ep_kl={ep_kl:.4f} > {args.max_kl:.2f}; skipping remaining PPO epochs",
+                        flush=True,
+                    )
+                    break
 
             scheduler.step()
 
@@ -402,11 +452,16 @@ def main() -> None:
                 "active": active_groups,
             })
 
-    # Save final GRPO checkpoint & free ref_model before eval
+    # Merge LoRA (if used), save final merged bf16 GRPO checkpoint, and free optimizer/ref before eval
+    if args.lora:
+        n_merged = merge_lora_inplace(policy)
+        print(f"Merged {n_merged} LoRA layers into bf16 base weights.", flush=True)
     args.out_ckpt.mkdir(parents=True, exist_ok=True)
     policy.save_pretrained(args.out_ckpt)
     tokenizer.save_pretrained(args.out_ckpt)
-    del ref_model, optimizer, scheduler
+    if ref_model is not None:
+        del ref_model
+    del optimizer, scheduler
     gc.collect()
     torch.cuda.empty_cache()
 
@@ -423,20 +478,37 @@ def main() -> None:
     )
     rep["grpo_logs"] = logs
     rep["grpo_elapsed_min"] = round((time.time() - t0) / 60, 2)
+    if args.lora:
+        rep["lora"] = {"r": args.lora_r, "alpha": args.lora_alpha}
     (args.results_dir / f"{args.tag}.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
 
     if args.backup_dir:
-        ckpt_dst = args.backup_dir / "checkpoints" / args.out_ckpt.name
-        if ckpt_dst.exists():
-            shutil.rmtree(ckpt_dst)
-        shutil.copytree(args.out_ckpt, ckpt_dst)
         res_dst = args.backup_dir / "results"
         res_dst.mkdir(parents=True, exist_ok=True)
         for name in (f"{args.tag}.json", f"{args.tag}_summary.md"):
             p = args.results_dir / name
             if p.exists():
                 shutil.copy2(p, res_dst / name)
-        print(f"Mirrored checkpoint & results to {args.backup_dir}", flush=True)
+        ckpt_dst = args.backup_dir / "checkpoints" / args.out_ckpt.name
+        try:
+            ckpt_bytes = sum(f.stat().st_size for f in args.out_ckpt.rglob("*") if f.is_file())
+            free_bytes = shutil.disk_usage(args.backup_dir).free
+            if ckpt_dst.exists():
+                free_bytes += sum(f.stat().st_size for f in ckpt_dst.rglob("*") if f.is_file())
+            if free_bytes < ckpt_bytes + 512 * 1024 * 1024:
+                print(
+                    f"[WARN] Skipping Drive checkpoint mirror ({free_bytes / 1e9:.1f} GB free < "
+                    f"{ckpt_bytes / 1e9:.1f} GB needed); results backed up & checkpoint kept at {args.out_ckpt}",
+                    flush=True,
+                )
+            else:
+                if ckpt_dst.exists():
+                    shutil.rmtree(ckpt_dst)
+                ckpt_dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(args.out_ckpt, ckpt_dst)
+                print(f"Mirrored checkpoint & results to {args.backup_dir}", flush=True)
+        except OSError as e:
+            print(f"[WARN] Drive checkpoint mirror failed ({e}); results backed up & checkpoint kept at {args.out_ckpt}", flush=True)
 
     print("PHASE3_GRPO_DONE", flush=True)
 

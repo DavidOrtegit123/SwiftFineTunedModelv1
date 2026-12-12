@@ -29,6 +29,13 @@ REPO_DIR = Path(__file__).resolve().parents[1]
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
+from scripts.lora_utils import (
+    apply_lora,
+    enable_grad_checkpointing,
+    save_merged_pretrained,
+    trainable_parameters,
+)
+
 
 def load_base_model(model_id: str, dtype):
     from transformers import AutoModelForCausalLM, AutoModelForImageTextToText
@@ -308,6 +315,10 @@ def main() -> None:
     ap.add_argument("--micro-batch", type=int, default=4)
     ap.add_argument("--grad-accum", type=int, default=8)
     ap.add_argument("--max-seq-len", type=int, default=2048)
+    ap.add_argument("--lora", action="store_true", help="Train high-rank bf16 LoRA adapters and save merged bf16 checkpoints (fits 3B on 22 GB L4).")
+    ap.add_argument("--lora-r", type=int, default=64)
+    ap.add_argument("--lora-alpha", type=float, default=128.0)
+    ap.add_argument("--lora-dropout", type=float, default=0.0)
     ap.add_argument("--workers", type=int, default=min(8, max(2, os.cpu_count() or 4)))
     ap.add_argument("--backup-dir", type=Path, default=None, help="Optional Google Drive directory to mirror best checkpoint & results.")
     ap.add_argument("--seed", type=int, default=42)
@@ -324,7 +335,8 @@ def main() -> None:
     device = torch.device("cuda")
     bf16_ok = torch.cuda.get_device_capability(0)[0] >= 8 and torch.cuda.is_bf16_supported()
     dtype = torch.bfloat16 if bf16_ok else torch.float16
-    print(f"=== Phase 2 Full SFT: {args.base_model} ({dtype}) -> {args.tag} ===", flush=True)
+    mode_str = f"LoRA r={args.lora_r}/a={args.lora_alpha:g}" if args.lora else "Full"
+    print(f"=== Phase 2 {mode_str} SFT: {args.base_model} ({dtype}) -> {args.tag} ===", flush=True)
 
     train_rows = [json.loads(l) for l in open(args.data_dir / "sft_train.jsonl", encoding="utf-8") if l.strip()]
     val_rows = [json.loads(l) for l in open(args.data_dir / "sft_val.jsonl", encoding="utf-8") if l.strip()]
@@ -338,18 +350,27 @@ def main() -> None:
     val_data = tokenize_sft_examples(val_rows, tokenizer, thinking=args.thinking, max_seq_len=args.max_seq_len)
 
     model = load_base_model(args.base_model, dtype).to(device)
+    if args.lora:
+        n_wrapped, n_trainable = apply_lora(model, r=args.lora_r, alpha=args.lora_alpha, dropout=args.lora_dropout)
+        n_total = sum(p.numel() for p in model.parameters())
+        print(
+            f"Applied LoRA to {n_wrapped} linear layers: {n_trainable / 1e6:.1f}M / {n_total / 1e6:.1f}M "
+            f"trainable ({100.0 * n_trainable / max(1, n_total):.2f}%)",
+            flush=True,
+        )
+    else:
+        n_params = sum(p.numel() for p in model.parameters())
+        print(f"Model parameters: {n_params / 1e6:.1f}M (100% trainable full bf16 SFT)", flush=True)
+
     if hasattr(model.config, "use_cache"):
         model.config.use_cache = False
-    if hasattr(model, "gradient_checkpointing_enable"):
-        model.gradient_checkpointing_enable()
+    enable_grad_checkpointing(model)
 
-    n_params = sum(p.numel() for p in model.parameters())
-    print(f"Model parameters: {n_params / 1e6:.1f}M (100% trainable full bf16 SFT)", flush=True)
-
+    opt_params = trainable_parameters(model)
     try:
-        optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
+        optimizer = torch.optim.AdamW(opt_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
     except Exception:
-        optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
+        optimizer = torch.optim.AdamW(opt_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
     steps_per_epoch = math.ceil(len(train_data) / (args.micro_batch * args.grad_accum))
     total_steps = max(1, steps_per_epoch * args.epochs)
     warmup_steps = max(1, int(0.06 * total_steps))
@@ -393,7 +414,7 @@ def main() -> None:
                 step_loss += float(loss.item())
                 micro_count += 1
 
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            torch.nn.utils.clip_grad_norm_(opt_params, 1.0)
             optimizer.step()
             scheduler.step()
             optimizer.zero_grad(set_to_none=True)
@@ -414,12 +435,12 @@ def main() -> None:
         history.append({"epoch": epoch, "train_loss": round(avg_train, 4), "val_loss": round(val_loss, 4)})
         if val_loss < best_val:
             best_val = val_loss
-            model.save_pretrained(best_dir)
+            save_merged_pretrained(model, best_dir)
             tokenizer.save_pretrained(best_dir)
             print(f"  -> Saved new best checkpoint ({best_val:.4f}) to {best_dir}", flush=True)
 
     final_dir = args.ckpt_dir / "final"
-    model.save_pretrained(final_dir)
+    save_merged_pretrained(model, final_dir)
     tokenizer.save_pretrained(final_dir)
 
     # Load best checkpoint for evaluation if saved
@@ -442,21 +463,37 @@ def main() -> None:
     )
     rep["sft_history"] = history
     rep["sft_elapsed_min"] = round((time.time() - t0) / 60, 2)
+    if args.lora:
+        rep["lora"] = {"r": args.lora_r, "alpha": args.lora_alpha, "dropout": args.lora_dropout}
     (args.results_dir / f"{args.tag}.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
 
     if args.backup_dir:
-        ckpt_dst = args.backup_dir / "checkpoints" / args.ckpt_dir.name / eval_dir.name
-        if ckpt_dst.exists():
-            shutil.rmtree(ckpt_dst)
-        ckpt_dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(eval_dir, ckpt_dst)
         res_dst = args.backup_dir / "results"
         res_dst.mkdir(parents=True, exist_ok=True)
         for name in (f"{args.tag}.json", f"{args.tag}_summary.md"):
             p = args.results_dir / name
             if p.exists():
                 shutil.copy2(p, res_dst / name)
-        print(f"Mirrored {eval_dir} & results to {args.backup_dir}", flush=True)
+        ckpt_dst = args.backup_dir / "checkpoints" / args.ckpt_dir.name / eval_dir.name
+        try:
+            ckpt_bytes = sum(f.stat().st_size for f in eval_dir.rglob("*") if f.is_file())
+            free_bytes = shutil.disk_usage(args.backup_dir).free
+            if ckpt_dst.exists():
+                free_bytes += sum(f.stat().st_size for f in ckpt_dst.rglob("*") if f.is_file())
+            if free_bytes < ckpt_bytes + 512 * 1024 * 1024:
+                print(
+                    f"[WARN] Skipping Drive checkpoint mirror ({free_bytes / 1e9:.1f} GB free < "
+                    f"{ckpt_bytes / 1e9:.1f} GB needed); results backed up & checkpoint kept at {eval_dir}",
+                    flush=True,
+                )
+            else:
+                if ckpt_dst.exists():
+                    shutil.rmtree(ckpt_dst)
+                ckpt_dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(eval_dir, ckpt_dst)
+                print(f"Mirrored {eval_dir} & results to {args.backup_dir}", flush=True)
+        except OSError as e:
+            print(f"[WARN] Drive checkpoint mirror failed ({e}); results backed up & checkpoint kept at {eval_dir}", flush=True)
 
     print("PHASE2_SFT_DONE", flush=True)
 

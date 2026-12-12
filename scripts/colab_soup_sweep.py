@@ -31,19 +31,22 @@ def p55(text: str) -> None:
 
 
 def interpolate_into(model, sd_sft: dict, sd_grpo: dict, alpha: float, dtype) -> None:
-    """Write `(1 - alpha) * SFT + alpha * GRPO` directly into `model` parameters."""
+    """Write `(1 - alpha) * SFT + alpha * GRPO` directly into `model` parameters in-place."""
     import torch
 
     with torch.no_grad():
-        new_sd = {}
+        params_and_bufs = dict(model.named_parameters())
+        params_and_bufs.update(dict(model.named_buffers()))
         for k, v_sft in sd_sft.items():
+            target = params_and_bufs.get(k)
+            if target is None:
+                continue
             v_grpo = sd_grpo[k]
             if v_sft.is_floating_point():
                 blended = ((1.0 - alpha) * v_sft.float() + alpha * v_grpo.float()).to(dtype)
-                new_sd[k] = blended
+                target.data.copy_(blended)
             else:
-                new_sd[k] = v_sft
-        model.load_state_dict(new_sd, strict=True)
+                target.data.copy_(v_sft)
 
 
 def metric_score(rep: dict) -> tuple[float, float, float]:
@@ -154,11 +157,25 @@ def main() -> None:
 
     if args.backup_dir:
         ckpt_dst = args.backup_dir / "checkpoints" / args.out_best_ckpt.name
-        if ckpt_dst.exists():
-            shutil.rmtree(ckpt_dst)
-        ckpt_dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(args.out_best_ckpt, ckpt_dst)
-        print(f"Mirrored winning soup checkpoint -> {ckpt_dst}", flush=True)
+        try:
+            ckpt_bytes = sum(f.stat().st_size for f in args.out_best_ckpt.rglob("*") if f.is_file())
+            free_bytes = shutil.disk_usage(args.backup_dir).free
+            if ckpt_dst.exists():
+                free_bytes += sum(f.stat().st_size for f in ckpt_dst.rglob("*") if f.is_file())
+            if free_bytes < ckpt_bytes + 512 * 1024 * 1024:
+                print(
+                    f"[WARN] Skipping Drive soup mirror ({free_bytes / 1e9:.1f} GB free < "
+                    f"{ckpt_bytes / 1e9:.1f} GB needed); soup kept at {args.out_best_ckpt}",
+                    flush=True,
+                )
+            else:
+                if ckpt_dst.exists():
+                    shutil.rmtree(ckpt_dst)
+                ckpt_dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(args.out_best_ckpt, ckpt_dst)
+                print(f"Mirrored winning soup checkpoint -> {ckpt_dst}", flush=True)
+        except OSError as e:
+            print(f"[WARN] Drive soup mirror failed ({e}); soup kept at {args.out_best_ckpt}", flush=True)
 
     # Print compact summary across ALL results in results_dir (SFT + GRPO + all Soup alphas)
     compact = {}

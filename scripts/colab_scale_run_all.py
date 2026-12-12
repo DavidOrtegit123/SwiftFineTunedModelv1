@@ -28,14 +28,18 @@ PRESETS = {
         "base_model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
         "tag_base": "swiftcoder-1.5b",
         "sft_lr": 1.5e-5,
+        "sft_lr_lora": 1.0e-4,
         "grpo_lr": 8e-6,
+        "grpo_lr_lora": 4e-5,
         "backup_subdir": "scale_1.5b",
     },
     "3b": {
         "base_model": "Qwen/Qwen2.5-Coder-3B-Instruct",
         "tag_base": "swiftcoder-3b",
         "sft_lr": 1.0e-5,
+        "sft_lr_lora": 8e-5,
         "grpo_lr": 5e-6,
+        "grpo_lr_lora": 3e-5,
         "backup_subdir": "scale_3b",
     },
 }
@@ -108,8 +112,13 @@ def main() -> None:
     ap.add_argument("--grpo-prompts-per-step", type=int, default=5)
     ap.add_argument("--grpo-group-size", type=int, default=8)
     ap.add_argument("--grpo-lr", type=float, default=None)
+    ap.add_argument("--grpo-warmup-steps", type=int, default=3)
+    ap.add_argument("--grpo-max-kl", type=float, default=0.15)
     ap.add_argument("--grpo-kl-beta", type=float, default=0.02)
     ap.add_argument("--grpo-context-ratio", type=float, default=0.40)
+    ap.add_argument("--lora", choices=["auto", "always", "never"], default="auto", help="LoRA mode: 'auto' uses high-rank bf16 LoRA for 3B on <35 GB GPUs (L4) and full bf16 on A100.")
+    ap.add_argument("--lora-r", type=int, default=64)
+    ap.add_argument("--lora-alpha", type=float, default=128.0)
     ap.add_argument("--alphas", type=float, nargs="+", default=[0.20, 0.30, 0.35, 0.50])
     ap.add_argument("--skip-sft", action="store_true")
     ap.add_argument("--skip-grpo", action="store_true")
@@ -126,14 +135,19 @@ def main() -> None:
     p55(f"GPU: {gpu_name} ({vram_gb:.1f} GB VRAM, bf16={bf16_ok}) | target={args.size}")
     if not bf16_ok:
         raise RuntimeError(f"Refusing to train on non-bf16 GPU '{gpu_name}'. Switch to A100 or L4.")
-    if args.size == "3b" and vram_gb < 35:
-        raise RuntimeError(f"Full bf16 3B SFT+GRPO requires A100 (40/80 GB), got {gpu_name} ({vram_gb:.1f} GB).")
+    use_lora = (args.lora == "always") or (args.lora == "auto" and args.size == "3b" and vram_gb < 35)
+    if args.size == "3b" and vram_gb < 35 and not use_lora:
+        raise RuntimeError(f"Full bf16 3B SFT+GRPO requires A100 (40/80 GB), got {gpu_name} ({vram_gb:.1f} GB). Use --lora auto.")
 
     preset = PRESETS[args.size]
     base_model = args.base_model or preset["base_model"]
     tag_base = preset["tag_base"]
-    sft_lr = args.sft_lr or preset["sft_lr"]
-    grpo_lr = args.grpo_lr or preset["grpo_lr"]
+    sft_lr = args.sft_lr or (preset["sft_lr_lora"] if use_lora else preset["sft_lr"])
+    grpo_lr = args.grpo_lr or (preset["grpo_lr_lora"] if use_lora else preset["grpo_lr"])
+    p55(
+        f"MODE: {'LoRA r=' + str(args.lora_r) + '/a=' + str(int(args.lora_alpha)) if use_lora else 'full-bf16'} | "
+        f"sft_lr={sft_lr:.1e} | grpo_lr={grpo_lr:.1e} | warmup={args.grpo_warmup_steps} | max_kl={args.grpo_max_kl}"
+    )
 
     env = os.environ.copy()
     env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
@@ -143,7 +157,10 @@ def main() -> None:
     backup_dir = args.backup_dir or (drive_root / preset["backup_subdir"] if drive_root.parent.exists() else None)
     if backup_dir:
         backup_dir.mkdir(parents=True, exist_ok=True)
-        print(f"Drive backup enabled -> {backup_dir}", flush=True)
+        free_gb = shutil.disk_usage(backup_dir).free / (1024 ** 3)
+        print(f"Drive backup enabled -> {backup_dir} ({free_gb:.1f} GB free)", flush=True)
+        if args.size == "3b" and free_gb < 20.0:
+            print(f"[WARN] Drive has {free_gb:.1f} GB free; 3B checkpoints are ~6.2 GB each!", flush=True)
     else:
         print("[WARN] Google Drive not mounted! Mount Drive first so swift_data_v3 & checkpoints are accessible.", flush=True)
 
@@ -206,9 +223,11 @@ def main() -> None:
             "--grad-accum", str(sft_accum),
             "--workers", str(workers),
         ]
+        if use_lora:
+            cmd_sft.extend(["--lora", "--lora-r", str(args.lora_r), "--lora-alpha", str(args.lora_alpha)])
         if backup_dir:
             cmd_sft.extend(["--backup-dir", str(backup_dir)])
-        run_step(f"{tag_base} Full bf16 SFT + Eval", cmd_sft, env)
+        run_step(f"{tag_base} {'LoRA' if use_lora else 'Full bf16'} SFT + Eval", cmd_sft, env)
     else:
         print(f"[SKIP] SFT already exists at {sft_best}", flush=True)
 
@@ -230,6 +249,8 @@ def main() -> None:
             "--prompts-per-step", str(args.grpo_prompts_per_step),
             "--group-size", str(args.grpo_group_size),
             "--lr", str(grpo_lr),
+            "--warmup-steps", str(args.grpo_warmup_steps),
+            "--max-kl", str(args.grpo_max_kl),
             "--kl-beta", str(args.grpo_kl_beta),
             "--ppo-epochs", "2",
             "--compile-reward", "0.15",
@@ -237,9 +258,11 @@ def main() -> None:
             "--offload-ref", "auto",
             "--workers", str(workers),
         ]
+        if use_lora:
+            cmd_grpo.extend(["--lora", "--lora-r", str(args.lora_r), "--lora-alpha", str(args.lora_alpha)])
         if backup_dir:
             cmd_grpo.extend(["--backup-dir", str(backup_dir)])
-        run_step(f"{tag_base} 40/60 Stratified GRPO + Eval", cmd_grpo, env)
+        run_step(f"{tag_base} {'LoRA ' if use_lora else ''}40/60 Stratified GRPO + Eval", cmd_grpo, env)
     else:
         print(f"[SKIP] GRPO already exists at {grpo_ckpt}", flush=True)
 
