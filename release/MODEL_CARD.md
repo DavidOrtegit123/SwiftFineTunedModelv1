@@ -21,13 +21,17 @@ pipeline_tag: text-generation
 
 A **494M-parameter (`0.5B`)** Swift code generation model trained via **compiler-verified 80/20 hybrid SFT**, **live Swift 6.4.3 compiler-in-the-loop GRPO (RLVR)**, and **same-basin Model Soup (`0.65 * SFT v3 + 0.35 * GRPO v3`)**.
 
-On both held-out Swift benchmarks (**MacPaw SwiftEval-25** and **MultiPL-E `humaneval-swift`**), this **0.5B** model **strictly outperforms stock 3×–3.4× larger models** (`Qwen2.5-Coder-1.5B-Instruct` and `Qwen3-1.7B`) across **every single metric** (`pass@1` and compile rate).
+> **Benchmark overlap.** We used automated overlap checks during data preparation. They missed translated solutions and modified versions of HumanEval tasks. A later audit of the shared v3 supervised training data flagged direct matches to 38 of 158 HumanEval-Swift tasks, including six flagged only on uncertain evidence. Counting modified variants raises the total to 84. Other overlaps may remain. The full-set pass and compile rates are historical measurements. They cannot establish how much the models improved on unseen tasks. We also compared candidate checkpoints using public benchmark results. See the [appendix](#appendix-humaneval-swift-overlap-audit) for task numbers and definitions.
+
+**0.5B checkpoint.** The bf16 release passed 66 of 158 tasks (41.8%). We lack the per-task bf16 results needed to report filtered performance or a matched improvement over the base model.
+
+The tables below record historical measurements on the public **MacPaw SwiftEval-25** and **MultiPL-E `humaneval-swift`** benchmarks. They are not claims of independent held-out gains or of superiority over larger models.
 
 ---
 
-## Benchmark Results (`Swift 6.4.3`, `-swift-version 5 -Onone`)
+## Historical Benchmark Results (`Swift 6.4.3`, `-swift-version 5 -Onone`)
 
-Evaluated strictly zero-shot in disposable `--network none` Swift `6.4.3` sandboxes. All training data passed automated n-gram, Jaccard, and identifier deduplication (`HeldOutDedup`) against every held-out prompt.
+Scored in disposable `--network none` Swift `6.4.3` sandboxes, prompting without in-context examples (zero-shot prompting protocol). Full-set results only, including compile rates. HumanEval-Swift overlaps the v3 training data (see the overlap note above), and SwiftEval-25 overlap has not been audited to the same standard. Parenthesized differences are full-set historical differences from the base row. They do not estimate improvement on unseen tasks.
 
 | Model / Stage | Params | SwiftEval-25 pass@1 | SwiftEval-25 pass@5 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile |
 |---|---:|---:|---:|---:|---:|---:|
@@ -49,21 +53,21 @@ Evaluated strictly zero-shot in disposable `--network none` Swift `6.4.3` sandbo
 | *Ref: `Qwen/Qwen2.5-Coder-7B-Instruct`* | *7B (14×)* | *35.2%* | *52.0%* | *40.0%* | *74.1%* | *93.0%* |
 | *Sister: [`SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR)* | *1.5B* | *17.6%* | *20.0%* | *29.6%* | *55.1%* | *82.3%* |
 
-### Highlights
-- **SwiftEval-25 (`n=5`, `temp=0.2`):** **`15.2%` `pass@1`** (`2.1×` `1.5B`, `+4.0 pp` over `1.7B`), **`32.0%` `pass@5`** (tying `Qwen2.5-Coder-3B` and beating `Qwen3-4B` & `CodeLlama-7B`), and **`31.2%` compile rate** (`4.3×` `1.5B`, beating `Qwen2.5-Coder-3B` `27.2%`, `Qwen3-4B` `24.0%`, and `CodeLlama-7B` `24.8%`).
-- **MultiPL-E `humaneval-swift` (`n=1`, greedy):** **`41.8%` `pass@1`** (`+16.5 pp` over base `0.5B`, beating `1.5B`/`1.7B` at `40.5%` and `CodeLlama-7B-Instruct` by **`+15.9 pp`**) and **`75.9%` compile rate** (`+25.9 pp` over base).
+### Highlights (historical full-set measurements)
+- **SwiftEval-25 (`n=5`, `temp=0.2`):** `15.2%` `pass@1`, `32.0%` `pass@5` (`8/25`) and `31.2%` compile rate, (base model: `8.0%` `pass@1`, `12.8%` compile). Reference models appear in the table for context. Candidate checkpoints were compared on these public results.
+- **MultiPL-E `humaneval-swift` (`n=1`, greedy):** `41.8%` `pass@1` (66/158) and `75.9%` compile rate. These rates include the overlapping tasks listed in the appendix.
 - **Compact & fast:** `955 MB` in `bf16`, `523 MB` in MLX 8-bit, `276 MB` in MLX 4-bit — runs locally at ~150+ tok/s on Apple Silicon.
-- **Scaled sibling:** Need higher single-function accuracy? See [`DavidOrtegit123/SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR) (`55.1%` HumanEval-Swift, `82.3%` compile).
+- **Larger sibling:** [`DavidOrtegit123/SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR) (`55.1%` HumanEval-Swift and `82.3%` compile on the full set, historical, with the same overlap caveat).
 
 ## Quantization Sensitivity (Apple Silicon MLX, Docker `swift:6.4` Verified)
 
-Because a `0.5B` model is already under `1 GB` in full `bf16`, we empirically benchmarked `8-bit` and `4-bit` MLX quantizations on both held-out benchmarks:
+Because a `0.5B` model is already under `1 GB` in full `bf16`, we ran `8-bit` and `4-bit` MLX quantizations on both public benchmarks. These are historical full-set measurements with the same overlap caveat. Differences of a task or two are within noise.
 
 | Format | Disk Size | SwiftEval-25 pass@1 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile | Recommendation |
 |---|---:|---:|---:|---:|---:|---|
-| **`bf16` (this repo)** | `955 MB` | **15.2%** (`32.0%` pass@5) | **31.2%** | **41.8%** | **75.9%** | **Best quality** — fits easily on any Mac / modern iPhone |
-| **`MLX 8-bit`** (`8.5 bpw`) | `523 MB` | 8.8% (`12.0%` pass@5) | 22.4% | **40.5%** | **77.2%** | Great memory/speed trade-off for single-function Swift |
-| **`MLX 4-bit`** (`4.5 bpw`) | `276 MB` | 7.2% (`8.0%` pass@5) | 19.2% | 33.5% | 70.3% | Noticeable sub-1B precision loss; prefer `bf16` or `8-bit` |
+| **`bf16` (this repo)** | `955 MB` | **15.2%** (`32.0%` pass@5) | **31.2%** | **41.8%** | **75.9%** | Reference format; fits easily on any Mac / modern iPhone |
+| **`MLX 8-bit`** (`8.5 bpw`) | `523 MB` | 8.8% (`12.0%` pass@5) | 22.4% | **40.5%** | **77.2%** | Smaller; scored lower on SwiftEval-25 and similar on HumanEval-Swift |
+| **`MLX 4-bit`** (`4.5 bpw`) | `276 MB` | 7.2% (`8.0%` pass@5) | 19.2% | 33.5% | 70.3% | Smallest; scored lower on both benchmarks |
 
 ---
 
@@ -77,7 +81,7 @@ Because a `0.5B` model is already under `1 GB` in full `bf16`, we empirically be
 - **~20% Targeted Unit-Test-Verified Swift Gold (`794` tasks, Docker `swift:6.4` executed):**
   - `303` context-given protocol/generic/`indirect enum`/`Codable`/`@propertyWrapper`/`Error`/concurrency/mini-system tasks (`deepseek-v4-pro`, thinking disabled) with anti-redeclaration verification + exact-line compiler/assertion self-repair.
   - `491` medium/hard algorithmic & Swift type-safety tasks (`deepseek-flash`, thinking disabled) with 6–12 edge-case `assert(...)` checks each.
-- **Contamination guard:** Every candidate passed `HeldOutDedup` (6-gram overlap, Jaccard similarity, and declaration identifier matching against all 28 SwiftEval and 158 HumanEval-Swift problems).
+- **Overlap checks:** Candidates were screened with automated 6-gram overlap, Jaccard similarity and declaration identifier matching against the SwiftEval and HumanEval-Swift problems. A later audit found that these checks missed translated solutions and modified versions of HumanEval tasks (see the overlap note and appendix).
 
 ### 2. Full `bf16` SFT v3
 - Full-parameter `bf16` fine-tuning on `Qwen/Qwen2.5-Coder-0.5B-Instruct` with assistant-only loss masking, `lr=2e-5` cosine schedule, effective batch size `32`, 3 epochs (best checkpoint selected by validation loss `0.4538` at epoch 2).
@@ -88,7 +92,7 @@ Because a `0.5B` model is already under `1 GB` in full `bf16`, we empirically be
 - **Reward function:** `+1.0` compiles & passes all unit tests, `+0.15` compiles only, `0.0` compile error, `-0.15` empty/missing code, `-0.25` redeclaring pre-existing context types.
 
 ### 4. Same-Basin Model Soup (`α = 0.35`)
-- Linear weight interpolation `0.65 * SFT_v3 + 0.35 * GRPO_v3` preserves `SFT v3`'s broad SwiftEval diversity (`28.0% → 32.0%` `pass@5`) while injecting `GRPO v3`'s compiler & unit-test precision (`15.2%` SwiftEval `pass@1`, `41.8%` HumanEval-Swift `pass@1`).
+- Linear weight interpolation `0.65 * SFT_v3 + 0.35 * GRPO_v3` was chosen from a sweep scored on the public benchmarks. It scored `32.0%` `pass@5` (SFT v3: `28.0%`) and `15.2%` SwiftEval `pass@1`, with `41.8%` HumanEval-Swift `pass@1` (historical full-set results).
 
 ---
 
@@ -131,3 +135,31 @@ mlx_lm.generate --model DavidOrtegit123/SwiftCoder-0.5B-RLVR \
 ## License & Attribution
 - Derived from [`Qwen/Qwen2.5-Coder-0.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct) under the **Apache 2.0** license.
 - Source code, eval harness, and ablation logs: [SwiftFineTunedModelv1](https://github.com/DavidOrtegit123/SwiftFineTunedModelv1).
+
+---
+
+## Appendix: HumanEval-Swift overlap audit
+
+This appendix is embedded verbatim in both model cards and the README. It lists task numbers and definitions only, with no raw training rows.
+
+**Scope.** After release we audited the v3 supervised training data, the validation split used to pick checkpoints, and the RL problem pool (6,788 rows in all) against all 158 MultiPL-E `humaneval-swift` tasks. Task numbers below are the number in the task name (`HumanEval_<n>_…`). We classified each candidate pair by hand against fixed criteria written before the review. The audit covered HumanEval-Swift only. We have not audited SwiftEval-25 overlap to the same standard.
+
+**Definitions.**
+- **Strict:** a training row contains the task itself, either as its specification or as a solution in any language (translations included).
+- **Strict, uncertain:** strict tasks that rest on uncertain evidence. Without them the strict count is 32 instead of 38.
+- **Broad:** strict tasks plus tasks whose modified or evolved variants appear in training.
+- **Functional only:** tasks not in the broad set that match a generic textbook exercise. This reflects equivalent content, not copying.
+
+These lists are a lower bound. Detection was lexical and can miss renamed or translated variants, so more overlap may remain. Exposure means a matching row was present in training. It does not show that a model memorized it. Every derived training row came from supervised data built from public evolved-instruction and translation sources. The RL pool contained none.
+
+| Scope | Level | Count | Task numbers |
+|---|---|---:|---|
+| Training | Strict | 38 | 3, 5, 6, 7, 9, 10, 20, 23, 27, 31, 36, 39, 42, 45, 47, 48, 57, 59, 60, 64, 70, 72, 74, 75, 84, 91, 100, 104, 115, 116, 121, 124, 135, 143, 153, 154, 158, 160 |
+| Training | Strict, uncertain only | 6 | 7, 10, 48, 57, 115, 135 |
+| Training | Broad (includes strict) | 84 | 1, 2, 3, 5, 6, 7, 9, 10, 20, 23, 25, 27, 28, 29, 30, 31, 33, 36, 37, 39, 41, 42, 45, 47, 48, 51, 52, 57, 59, 60, 63, 64, 65, 67, 68, 70, 71, 72, 74, 75, 79, 80, 83, 84, 85, 91, 94, 99, 100, 101, 102, 103, 104, 105, 108, 109, 110, 111, 113, 115, 116, 117, 119, 121, 124, 125, 126, 128, 130, 135, 136, 140, 141, 143, 145, 147, 149, 151, 153, 154, 155, 158, 160, 163 |
+| Training | Functional only | 7 | 13, 35, 43, 53, 55, 58, 96 |
+| Validation | Strict | 2 | 64, 118 |
+| Validation | Broad (includes strict) | 8 | 30, 47, 64, 110, 118, 135, 140, 158 |
+| RL pool | Functional only | 2 | 31, 57 |
+
+Task 118 appears in validation only. Tasks 31 and 57 are also strict training matches; the RL pool matches are functional.
