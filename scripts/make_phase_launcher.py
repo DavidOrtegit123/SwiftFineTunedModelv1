@@ -19,6 +19,8 @@ DEFAULT_PATHS = [
     "scripts/colab_phase1_data.py",
     "scripts/colab_phase2_sft.py",
     "scripts/colab_phase3_grpo.py",
+    "scripts/lora_utils.py",
+    "scripts/train_state.py",
     "scripts/colab_round2_data.py",
     "scripts/colab_round3_data.py",
     "scripts/colab_round3_run_all.py",

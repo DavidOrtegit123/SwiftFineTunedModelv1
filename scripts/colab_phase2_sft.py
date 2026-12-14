@@ -35,6 +35,24 @@ from scripts.lora_utils import (
     save_merged_pretrained,
     trainable_parameters,
 )
+from scripts.train_state import (
+    atomic_write_dir,
+    epoch_order,
+    file_sha256,
+    fingerprint,
+    load_train_state,
+    micro_batch_weights,
+    restore_from_backup,
+    restore_trainable,
+    safe_mirror,
+    save_train_state,
+    set_torch_rng_state,
+    shifted_label_count,
+    torch_loader,
+    torch_rng_state,
+    torch_saver,
+    trainable_state,
+)
 
 
 def load_base_model(model_id: str, dtype):
@@ -322,7 +340,16 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=min(8, max(2, os.cpu_count() or 4)))
     ap.add_argument("--backup-dir", type=Path, default=None, help="Optional Google Drive directory to mirror best checkpoint & results.")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--loss-weighting", choices=["token", "micro_batch"], default="token",
+                    help="token: every label token in an optimizer step weighs the same. micro_batch: the historical "
+                         "equal weight per micro-batch (underweights long answers); use only to reproduce old runs.")
+    ap.add_argument("--state-dir", type=Path, default=None, help="Resumable training state (default: <ckpt-dir>/state).")
+    ap.add_argument("--save-every-steps", type=int, default=50,
+                    help="Save resumable state every N optimizer steps; it is always saved at each epoch end (0 = epoch ends only).")
+    ap.add_argument("--resume", choices=["auto", "never", "require"], default="auto",
+                    help="auto: resume from a matching saved state if present; never: start over; require: fail without one.")
     args = ap.parse_args()
+    state_dir = args.state_dir or args.ckpt_dir / "state"
 
     import torch
     from transformers import AutoTokenizer
@@ -383,36 +410,86 @@ def main() -> None:
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
 
-    init_val = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device)
-    print(f"Initial val_loss (epoch 0): {init_val:.4f}", flush=True)
-
-    best_val = init_val
     args.ckpt_dir.mkdir(parents=True, exist_ok=True)
     best_dir = args.ckpt_dir / "best"
-    history = [{"epoch": 0, "val_loss": round(init_val, 4)}]
+    eff_batch = args.micro_batch * args.grad_accum
+    # Everything that changes the training trajectory. A saved state from a different configuration is refused.
+    run_fp = fingerprint({
+        "kind": "sft", "base_model": str(args.base_model),
+        "sft_train_sha256": file_sha256(args.data_dir / "sft_train.jsonl"),
+        "sft_val_sha256": file_sha256(args.data_dir / "sft_val.jsonl"),
+        **{k: getattr(args, k) for k in ("thinking", "epochs", "lr", "micro_batch", "grad_accum", "max_seq_len",
+                                         "lora", "lora_r", "lora_alpha", "lora_dropout", "seed", "loss_weighting")},
+    })
+    backup_state = args.backup_dir / "state" / f"{args.ckpt_dir.name}_{state_dir.name}" if args.backup_dir else None
+    if args.resume != "never" and restore_from_backup(state_dir, backup_state):
+        print(f"Restored saved SFT state from {backup_state}", flush=True)
+    loaded = None if args.resume == "never" else load_train_state(state_dir, expected_fingerprint=run_fp,
+                                                                     loader=torch_loader)
+    if args.resume == "require" and loaded is None:
+        raise SystemExit(f"--resume require: no complete saved state in {state_dir}")
+    if loaded is not None:
+        tensors, meta = loaded
+        restore_trainable(model, tensors["trainable"])
+        optimizer.load_state_dict(tensors["optimizer"])
+        scheduler.load_state_dict(tensors["scheduler"])
+        set_torch_rng_state(tensors["torch_rng"])
+        start_epoch, start_pos = int(meta["epoch"]), int(meta["batch_start"])
+        global_step, running_loss = int(meta["global_step"]), float(meta["running_loss"])
+        best_val, history = float(meta["best_val"]), meta["history"]
+        t0 = time.time() - float(meta["elapsed_s"])
+        print(f"Resumed SFT from {state_dir}: epoch {start_epoch}, step {global_step}/{total_steps}", flush=True)
+    else:
+        init_val = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device)
+        print(f"Initial val_loss (epoch 0): {init_val:.4f}", flush=True)
+        best_val = init_val
+        history = [{"epoch": 0, "val_loss": round(init_val, 4)}]
+        start_epoch, start_pos, global_step, running_loss = 1, 0, 0, 0.0
+        t0 = time.time()
 
-    global_step = 0
-    t0 = time.time()
-    for epoch in range(1, args.epochs + 1):
+    def _save_state(epoch_next: int, pos_next: int, run_loss: float) -> None:
+        save_train_state(
+            state_dir,
+            tensors={"trainable": trainable_state(model), "optimizer": optimizer.state_dict(),
+                     "scheduler": scheduler.state_dict(), "torch_rng": torch_rng_state()},
+            meta={"kind": "sft", "fingerprint": run_fp, "epoch": epoch_next, "batch_start": pos_next,
+                  "global_step": global_step, "running_loss": run_loss, "best_val": best_val, "history": history,
+                  "elapsed_s": time.time() - t0},
+            saver=torch_saver,
+        )
+        msg = f"saved state (epoch {epoch_next}, step {global_step}) to {state_dir}"
+        if args.backup_dir:
+            _, mmsg = safe_mirror(state_dir, backup_state)
+            msg += f"; {mmsg}"
+        print(f"  [state] {msg}", flush=True)
+
+    def _save_model(dst: Path) -> None:
+        def build(tmp: Path) -> None:
+            save_merged_pretrained(model, tmp)
+            tokenizer.save_pretrained(tmp)
+        atomic_write_dir(dst, build)
+
+    for epoch in range(start_epoch, args.epochs + 1):
         model.train()
-        random.Random(args.seed + epoch).shuffle(train_data)
+        # Same order as the historical in-place reshuffle each epoch, but reproducible from the epoch number alone.
+        epoch_data = [train_data[i] for i in epoch_order(len(train_data), args.seed, epoch)]
         optimizer.zero_grad(set_to_none=True)
-        running_loss = 0.0
-        micro_count = 0
-        eff_batch = args.micro_batch * args.grad_accum
+        first = start_pos if epoch == start_epoch else 0
+        if epoch != start_epoch:
+            running_loss = 0.0
 
-        for batch_start in range(0, len(train_data), eff_batch):
-            chunk = train_data[batch_start : batch_start + eff_batch]
-            n_micro = math.ceil(len(chunk) / args.micro_batch)
+        for batch_start in range(first, len(epoch_data), eff_batch):
+            chunk = epoch_data[batch_start : batch_start + eff_batch]
+            subs = [chunk[i : i + args.micro_batch] for i in range(0, len(chunk), args.micro_batch)]
+            weights = micro_batch_weights(
+                [sum(shifted_label_count(labs) for _, labs in sub) for sub in subs], args.loss_weighting)
             step_loss = 0.0
-            for m_i in range(n_micro):
-                sub = chunk[m_i * args.micro_batch : (m_i + 1) * args.micro_batch]
+            for sub, w in zip(subs, weights):
                 ids, mask, labs = make_batch(sub, tokenizer.pad_token_id, device)
                 out = model(input_ids=ids, attention_mask=mask, labels=labs)
-                loss = out.loss / n_micro
+                loss = out.loss * w  # token mode: the step loss is the token mean over the whole step
                 loss.backward()
                 step_loss += float(loss.item())
-                micro_count += 1
 
             torch.nn.utils.clip_grad_norm_(opt_params, 1.0)
             optimizer.step()
@@ -420,6 +497,9 @@ def main() -> None:
             optimizer.zero_grad(set_to_none=True)
             global_step += 1
             running_loss += step_loss
+            if (args.save_every_steps > 0 and global_step % args.save_every_steps == 0
+                    and batch_start + eff_batch < len(epoch_data)):
+                _save_state(epoch, batch_start + eff_batch, running_loss)
 
             if global_step % 10 == 0 or global_step == total_steps:
                 cur_lr = scheduler.get_last_lr()[0]
@@ -435,13 +515,12 @@ def main() -> None:
         history.append({"epoch": epoch, "train_loss": round(avg_train, 4), "val_loss": round(val_loss, 4)})
         if val_loss < best_val:
             best_val = val_loss
-            save_merged_pretrained(model, best_dir)
-            tokenizer.save_pretrained(best_dir)
+            _save_model(best_dir)
             print(f"  -> Saved new best checkpoint ({best_val:.4f}) to {best_dir}", flush=True)
+        _save_state(epoch + 1, 0, 0.0)
 
     final_dir = args.ckpt_dir / "final"
-    save_merged_pretrained(model, final_dir)
-    tokenizer.save_pretrained(final_dir)
+    _save_model(final_dir)
 
     # Load best checkpoint for evaluation if saved
     eval_dir = best_dir if (best_dir / "config.json").exists() else final_dir
@@ -462,6 +541,7 @@ def main() -> None:
         workers=args.workers,
     )
     rep["sft_history"] = history
+    rep["sft_loss_weighting"] = args.loss_weighting
     rep["sft_elapsed_min"] = round((time.time() - t0) / 60, 2)
     if args.lora:
         rep["lora"] = {"r": args.lora_r, "alpha": args.lora_alpha, "dropout": args.lora_dropout}
@@ -475,25 +555,8 @@ def main() -> None:
             if p.exists():
                 shutil.copy2(p, res_dst / name)
         ckpt_dst = args.backup_dir / "checkpoints" / args.ckpt_dir.name / eval_dir.name
-        try:
-            ckpt_bytes = sum(f.stat().st_size for f in eval_dir.rglob("*") if f.is_file())
-            free_bytes = shutil.disk_usage(args.backup_dir).free
-            if ckpt_dst.exists():
-                free_bytes += sum(f.stat().st_size for f in ckpt_dst.rglob("*") if f.is_file())
-            if free_bytes < ckpt_bytes + 512 * 1024 * 1024:
-                print(
-                    f"[WARN] Skipping Drive checkpoint mirror ({free_bytes / 1e9:.1f} GB free < "
-                    f"{ckpt_bytes / 1e9:.1f} GB needed); results backed up & checkpoint kept at {eval_dir}",
-                    flush=True,
-                )
-            else:
-                if ckpt_dst.exists():
-                    shutil.rmtree(ckpt_dst)
-                ckpt_dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(eval_dir, ckpt_dst)
-                print(f"Mirrored {eval_dir} & results to {args.backup_dir}", flush=True)
-        except OSError as e:
-            print(f"[WARN] Drive checkpoint mirror failed ({e}); results backed up & checkpoint kept at {eval_dir}", flush=True)
+        ok, msg = safe_mirror(eval_dir, ckpt_dst)
+        print(("" if ok else "[WARN] ") + msg + ("" if ok else f"; checkpoint kept at {eval_dir}"), flush=True)
 
     print("PHASE2_SFT_DONE", flush=True)
 

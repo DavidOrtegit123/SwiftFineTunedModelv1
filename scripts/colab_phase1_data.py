@@ -555,7 +555,7 @@ def parse_synthesized_task(text: str) -> tuple[str, str, str, str] | None:
     return prompt, context, solution, tests
 
 
-def assemble_unit_test_swift(solution: str, tests: str, context: str = "") -> str:
+def assemble_unit_test_swift(solution: str, tests: str, context: str = "", *, marker: str = UNIT_PASS_MARKER) -> str:
     parts = []
     combined = f"{context}\n{solution}\n{tests}"
     if "import Foundation" not in combined:
@@ -564,7 +564,7 @@ def assemble_unit_test_swift(solution: str, tests: str, context: str = "") -> st
         parts.append(context.strip())
     parts.append(solution)
     parts.append(tests)
-    parts.append(f'print("{UNIT_PASS_MARKER}")')
+    parts.append(f'print("{marker}")')
     return "\n\n".join(parts) + "\n"
 
 

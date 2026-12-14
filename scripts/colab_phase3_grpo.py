@@ -35,7 +35,13 @@ REPO_DIR = Path(__file__).resolve().parents[1]
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
-from eval.benchmarks import PASS_MARKER, assemble_humaneval_swift, extract_code
+from eval.benchmarks import (
+    assemble_humaneval_swift,
+    code_mentions_marker,
+    extract_code,
+    marker_passed,
+    new_pass_marker,
+)
 from eval.sandbox import LocalCompilePool, cleanup_job, run_binary_local, swift_version
 from scripts.colab_phase1_data import assemble_unit_test_swift
 from scripts.colab_phase2_sft import load_base_model, render_chat, run_benchmark_eval
@@ -46,6 +52,26 @@ from scripts.lora_utils import (
     enable_grad_checkpointing,
     merge_lora_inplace,
     trainable_parameters,
+)
+from scripts.train_state import (
+    atomic_write_dir,
+    file_sha256,
+    fingerprint,
+    indices_to_queue,
+    load_train_state,
+    lora_adapter_state,
+    restore_from_backup,
+    python_rng_state,
+    queue_to_indices,
+    restore_trainable,
+    safe_mirror,
+    save_train_state,
+    set_python_rng_state,
+    set_torch_rng_state,
+    torch_loader,
+    torch_rng_state,
+    torch_saver,
+    trainable_state,
 )
 
 FLAGS_SWIFT5 = ("-swift-version", "5", "-Onone")
@@ -67,20 +93,23 @@ def score_rollout(
     ctx = item.get("context", "")
     if ctx and has_redeclaration(ctx, code):
         return -0.25, "redeclaration"
+    if code_mentions_marker(code):
+        return 0.0, "marker_in_code"  # never a pass; scored like a compile failure
 
+    # A per-rollout secret marker, printed only after the tests: printing a fixed public marker and exiting early
+    # (or beside failing tests) can no longer earn the pass reward.
+    marker = new_pass_marker()
     if item["kind"] == "multipl_e":
-        source = assemble_humaneval_swift(item["problem"], code)
-        marker = PASS_MARKER
+        source = assemble_humaneval_swift(item["problem"], code, marker=marker)
     else:
-        source = assemble_unit_test_swift(code, item["tests"], context=ctx)
-        marker = item.get("pass_marker", "__SWIFT_UNIT_PASS__")
+        source = assemble_unit_test_swift(code, item["tests"], context=ctx, marker=marker)
 
     c = pool.compile(source, flags=FLAGS_SWIFT5)
     try:
         if not c.ok:
             return (0.0 if has_fence else -0.05), "compile_error"
         res = run_binary_local(c.job_dir, run_timeout_s=5)
-        if res.status == "ok" and marker in res.stdout:
+        if res.status == "ok" and marker_passed(res.stdout, marker):
             return 1.0, "pass"
         return compile_reward, "compiled_only"
     finally:
@@ -128,7 +157,12 @@ def main() -> None:
     ap.add_argument("--offload-ref", choices=["auto", "always", "never"], default="auto", help="Keep frozen ref_model on CPU except during ref logprob forward pass (saves 3-6 GB VRAM for 1.5B/3B).")
     ap.add_argument("--backup-dir", type=Path, default=None, help="Optional Google Drive directory to mirror checkpoint and results.")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--state-dir", type=Path, default=None, help="Resumable training state (default: <out-ckpt>_state).")
+    ap.add_argument("--save-every", type=int, default=10, help="Save resumable state every N steps and at the last step (0 disables).")
+    ap.add_argument("--resume", choices=["auto", "never", "require"], default="auto",
+                    help="auto: resume from a matching saved state if present; never: start over; require: fail without one.")
     args = ap.parse_args()
+    state_dir = args.state_dir or args.out_ckpt.with_name(f"{args.out_ckpt.name}_state")
 
     import torch
     from transformers import AutoTokenizer
@@ -230,11 +264,62 @@ def main() -> None:
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, _grpo_lr_lambda)
 
+    # Everything that changes the training trajectory. A saved state from a different configuration is refused.
+    run_fp = fingerprint({
+        "kind": "grpo", "sft_ckpt": str(args.sft_ckpt), "rl_data_sha256": file_sha256(args.rl_data),
+        **{k: getattr(args, k) for k in ("thinking", "steps", "prompts_per_step", "group_size", "lr", "warmup_steps",
+                                         "max_kl", "kl_beta", "clip_eps", "ppo_epochs", "compile_reward",
+                                         "max_new_tokens", "temp", "lora", "lora_r", "lora_alpha", "context_ratio",
+                                         "seed")},
+    })
     logs = []
-    t0 = time.time()
+    start_step = 0
+    elapsed_before = 0.0
+    backup_state = args.backup_dir / "state" / state_dir.name if args.backup_dir else None
+    if args.resume != "never" and restore_from_backup(state_dir, backup_state):
+        print(f"Restored saved GRPO state from {backup_state}", flush=True)
+    loaded = None if args.resume == "never" else load_train_state(state_dir, expected_fingerprint=run_fp,
+                                                                     loader=torch_loader)
+    if args.resume == "require" and loaded is None:
+        raise SystemExit(f"--resume require: no complete saved state in {state_dir}")
+    if loaded is not None:
+        tensors, meta = loaded
+        restore_trainable(policy, tensors["trainable"])
+        optimizer.load_state_dict(tensors["optimizer"])
+        scheduler.load_state_dict(tensors["scheduler"])
+        set_torch_rng_state(tensors["torch_rng"])
+        set_python_rng_state(rng, meta["python_rng"])
+        ctx_q[:] = indices_to_queue(meta["ctx_q"], rl_problems)
+        algo_q[:] = indices_to_queue(meta["algo_q"], rl_problems)
+        all_q[:] = indices_to_queue(meta["all_q"], rl_problems)
+        logs = meta["logs"]
+        start_step = int(meta["step"])
+        gen_chunk = int(meta["gen_chunk"])
+        elapsed_before = float(meta["elapsed_s"])
+        print(f"Resumed GRPO from {state_dir} after step {start_step}/{args.steps}", flush=True)
+    t0 = time.time() - elapsed_before
+
+    def _save_state(step_done: int) -> None:
+        if args.save_every <= 0 or not (step_done % args.save_every == 0 or step_done == args.steps):
+            return
+        save_train_state(
+            state_dir,
+            tensors={"trainable": trainable_state(policy), "optimizer": optimizer.state_dict(),
+                     "scheduler": scheduler.state_dict(), "torch_rng": torch_rng_state()},
+            meta={"kind": "grpo", "fingerprint": run_fp, "step": step_done, "python_rng": python_rng_state(rng),
+                  "ctx_q": queue_to_indices(ctx_q, rl_problems), "algo_q": queue_to_indices(algo_q, rl_problems),
+                  "all_q": queue_to_indices(all_q, rl_problems), "logs": logs, "gen_chunk": gen_chunk,
+                  "elapsed_s": time.time() - t0},
+            saver=torch_saver,
+        )
+        msg = f"saved state at step {step_done} to {state_dir}"
+        if args.backup_dir:
+            _, mmsg = safe_mirror(state_dir, backup_state)
+            msg += f"; {mmsg}"
+        print(f"  [state] {msg}", flush=True)
 
     with LocalCompilePool(workers=args.workers) as pool:
-        for step in range(1, args.steps + 1):
+        for step in range(start_step + 1, args.steps + 1):
             if ctx_pool and algo_pool and 0.0 < args.context_ratio < 1.0:
                 n_ctx = max(1, min(args.prompts_per_step - 1, round(args.prompts_per_step * args.context_ratio)))
                 n_algo = args.prompts_per_step - n_ctx
@@ -356,6 +441,7 @@ def main() -> None:
                     flush=True,
                 )
                 logs.append({"step": step, "rew": round(mean_rew, 4), "compile": round(comp_rate, 4), "pass": round(pass_rate, 4), "active": 0})
+                _save_state(step)
                 continue
 
             # 4. Precompute old policy logprobs, then frozen ref logprobs (with optional CPU offload)
@@ -451,14 +537,22 @@ def main() -> None:
                 "kl": round(total_kl, 4),
                 "active": active_groups,
             })
+            _save_state(step)
 
-    # Merge LoRA (if used), save final merged bf16 GRPO checkpoint, and free optimizer/ref before eval
+    # Merge LoRA (if used), save final merged bf16 GRPO checkpoint, and free optimizer/ref before eval.
+    # The fp32 adapters are kept beside it (the bf16 merge can round away small updates).
+    adapters = lora_adapter_state(policy) if args.lora else None
     if args.lora:
         n_merged = merge_lora_inplace(policy)
         print(f"Merged {n_merged} LoRA layers into bf16 base weights.", flush=True)
-    args.out_ckpt.mkdir(parents=True, exist_ok=True)
-    policy.save_pretrained(args.out_ckpt)
-    tokenizer.save_pretrained(args.out_ckpt)
+
+    def _build_ckpt(tmp: Path) -> None:
+        policy.save_pretrained(tmp)
+        tokenizer.save_pretrained(tmp)
+        if adapters is not None:
+            torch.save(adapters, tmp / "lora_adapters_fp32.pt")
+
+    atomic_write_dir(args.out_ckpt, _build_ckpt)
     if ref_model is not None:
         del ref_model
     del optimizer, scheduler
@@ -490,25 +584,8 @@ def main() -> None:
             if p.exists():
                 shutil.copy2(p, res_dst / name)
         ckpt_dst = args.backup_dir / "checkpoints" / args.out_ckpt.name
-        try:
-            ckpt_bytes = sum(f.stat().st_size for f in args.out_ckpt.rglob("*") if f.is_file())
-            free_bytes = shutil.disk_usage(args.backup_dir).free
-            if ckpt_dst.exists():
-                free_bytes += sum(f.stat().st_size for f in ckpt_dst.rglob("*") if f.is_file())
-            if free_bytes < ckpt_bytes + 512 * 1024 * 1024:
-                print(
-                    f"[WARN] Skipping Drive checkpoint mirror ({free_bytes / 1e9:.1f} GB free < "
-                    f"{ckpt_bytes / 1e9:.1f} GB needed); results backed up & checkpoint kept at {args.out_ckpt}",
-                    flush=True,
-                )
-            else:
-                if ckpt_dst.exists():
-                    shutil.rmtree(ckpt_dst)
-                ckpt_dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(args.out_ckpt, ckpt_dst)
-                print(f"Mirrored checkpoint & results to {args.backup_dir}", flush=True)
-        except OSError as e:
-            print(f"[WARN] Drive checkpoint mirror failed ({e}); results backed up & checkpoint kept at {args.out_ckpt}", flush=True)
+        ok, msg = safe_mirror(args.out_ckpt, ckpt_dst)
+        print(("" if ok else "[WARN] ") + msg + ("" if ok else f"; checkpoint kept at {args.out_ckpt}"), flush=True)
 
     print("PHASE3_GRPO_DONE", flush=True)
 

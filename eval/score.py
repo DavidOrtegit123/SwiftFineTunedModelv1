@@ -17,12 +17,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .benchmarks import (
-    PASS_MARKER,
     assemble_humaneval_swift,
     assemble_swifteval,
+    code_mentions_marker,
     extract_code,
     load_humaneval_swift,
     load_swifteval,
+    marker_passed,
+    new_pass_marker,
     strip_thinking,
 )
 from .sandbox import (
@@ -119,10 +121,20 @@ def score_file(
                 "detail": "",
             }
 
+        if code_mentions_marker(code):
+            return {
+                **r,
+                "compiled": False,
+                "passed": False,
+                "status": "marker_in_code",
+                "error_bucket": "marker_in_code",
+                "detail": "",
+            }
+        marker = new_pass_marker()  # per-job secret: a fixed public marker could be printed by the candidate
         if bench == "swifteval":
-            source = assemble_swifteval(swifteval_probs[pid], code)
+            source = assemble_swifteval(swifteval_probs[pid], code, marker=marker)
         elif bench == "humaneval_swift":
-            source = assemble_humaneval_swift(humaneval_probs[pid], code)
+            source = assemble_humaneval_swift(humaneval_probs[pid], code, marker=marker)
         else:
             raise ValueError(f"Unknown benchmark: {bench}")
 
@@ -143,7 +155,7 @@ def score_file(
                 res = run_binary_local(c.job_dir)
             else:
                 res = run_binary(c.job_dir, image=pool.image)
-            passed = res.status == "ok" and PASS_MARKER in res.stdout
+            passed = res.status == "ok" and marker_passed(res.stdout, marker)
             if passed:
                 status = "pass"
                 bucket = "pass"

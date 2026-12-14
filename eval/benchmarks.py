@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import secrets
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -20,6 +21,24 @@ SHIM_PATH = Path(__file__).resolve().parent / "xctest_shim.swift"
 
 APPLE_ONLY_SWIFTEVAL = {3, 23, 25}
 PASS_MARKER = "__SWIFTBENCH_PASS__"
+# Every pass marker in this repository starts with one of these. Generated code that mentions one is never a pass.
+MARKER_PREFIXES = ("__SWIFTBENCH_PASS", "__SWIFT_UNIT_PASS")
+
+
+def new_pass_marker(prefix: str = "__SWIFTBENCH_PASS") -> str:
+    """A per-job secret marker. Generated code cannot know it, so printing a fixed marker and exiting early, or
+    printing it beside failing tests, no longer counts as a pass."""
+    return f"{prefix}_{secrets.token_hex(16)}__"
+
+
+def code_mentions_marker(code: str) -> bool:
+    return any(p in code for p in MARKER_PREFIXES)
+
+
+def marker_passed(stdout: str, marker: str) -> bool:
+    """True only when the marker appears as a whole stdout line, exactly once."""
+    lines = [ln.strip() for ln in stdout.splitlines()]
+    return lines.count(marker) == 1 and stdout.count(marker) == 1
 
 SYSTEM_PROMPT = "You are an expert Swift programmer."
 
@@ -146,7 +165,7 @@ def extract_code(reply: str) -> str:
     return m.group(1).strip() if m else reply.strip()
 
 
-def assemble_swifteval(problem: dict, code: str) -> str:
+def assemble_swifteval(problem: dict, code: str, *, marker: str = PASS_MARKER) -> str:
     shim = SHIM_PATH.read_text(encoding="utf-8")
     parts = [
         "import Foundation\n"
@@ -160,7 +179,7 @@ def assemble_swifteval(problem: dict, code: str) -> str:
         shim,
         "func __swiftevalTests() async throws {\n" + problem["tests"] + "\n}",
         'do { try await __swiftevalTests() } catch { __swiftevalFail("uncaught error \\(error)", "", 0) }',
-        f'if __swiftevalFailures == 0 {{ print("{PASS_MARKER}") }} else {{ print("failures: \\(__swiftevalFailures)") }}',
+        f'if __swiftevalFailures == 0 {{ print("{marker}") }} else {{ print("failures: \\(__swiftevalFailures)") }}',
     ])
     return "\n\n".join(parts) + "\n"
 
@@ -185,7 +204,7 @@ def _has_func(code: str, func_name: str) -> bool:
     return bool(re.search(rf"\bfunc\s+{re.escape(func_name)}\s*[<(]", code))
 
 
-def assemble_humaneval_swift(problem: dict, code: str) -> str:
+def assemble_humaneval_swift(problem: dict, code: str, *, marker: str = PASS_MARKER) -> str:
     prompt = problem["prompt"]
     tests = problem["tests"]
     preamble, target_name = _split_humaneval_preamble(prompt)
@@ -220,7 +239,7 @@ def assemble_humaneval_swift(problem: dict, code: str) -> str:
         # Completion-style body only: splice into MultiPL-E's original prompt + tests.
         parts.append(prompt + code + "\n" + tests)
 
-    parts.append(f'print("{PASS_MARKER}")')
+    parts.append(f'print("{marker}")')
     return "\n\n".join(parts) + "\n"
 
 
