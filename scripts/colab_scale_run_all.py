@@ -2,9 +2,14 @@
 
 Reuses the proven Round 3 dataset (`swift_data_v3` on Google Drive, $0 extra API cost!):
   1. Ensures transformers>=4.51 and Swift 6.4.3 via swiftly.
-  2. Full bf16 SFT (resumes automatically if `backup_dir/checkpoints/sft/best` exists).
+  2. Full SFT (resumes automatically if `backup_dir/checkpoints/sft/best` exists).
   3. 40/60 Stratified Compiler-in-the-Loop GRPO (with CPU-offloaded ref_model for VRAM safety).
   4. Automatic Same-Basin Model Soup sweep (`alpha in {0.20, 0.30, 0.35, 0.50}`) + Drive backup.
+
+`--precision` (default auto: fp32 master weights when they fit, else Kahan bf16 AdamW) is passed to SFT and GRPO,
+along with the GRPO controls (`--grpo-kl-guard-mode`, `--grpo-loss-agg`, ...); see scripts/bf16_optim.py and
+scripts/colab_phase3_grpo.py. v3 reproduction: `--precision bf16_pure --sft-loss-weighting micro_batch
+--grpo-kl-guard-mode ref`.
 
 Usage:
     python3 -u scripts/colab_scale_run_all.py --size 1.5b
@@ -126,6 +131,16 @@ def main() -> None:
     ap.add_argument("--lora-r", type=int, default=64)
     ap.add_argument("--lora-alpha", type=float, default=128.0)
     ap.add_argument("--alphas", type=float, nargs="+", default=[0.20, 0.30, 0.35, 0.50])
+    ap.add_argument("--precision", choices=["auto", "fp32_master_bf16", "bf16_kahan", "bf16_pure"], default="auto",
+                    help="Training precision for SFT and GRPO (LoRA: auto or bf16_pure).")
+    ap.add_argument("--save-fp32-weights", choices=["auto", "always", "never"], default="auto")
+    ap.add_argument("--soup-fp32-parents", choices=["auto", "never"], default="auto")
+    ap.add_argument("--grpo-kl-guard-mode", choices=["old_policy", "ref"], default="old_policy")
+    ap.add_argument("--grpo-logprob-temp", choices=["unit", "sampling"], default="unit")
+    ap.add_argument("--grpo-loss-agg", choices=["sequence", "token"], default="sequence")
+    ap.add_argument("--grpo-clip-eps-high", type=float, default=None)
+    ap.add_argument("--grpo-advantage-norm", choices=["std", "mean_only"], default="std")
+    ap.add_argument("--grpo-max-zero-var-retries", type=int, default=0)
     ap.add_argument("--skip-sft", action="store_true")
     ap.add_argument("--skip-grpo", action="store_true")
     args = ap.parse_args()
@@ -144,6 +159,8 @@ def main() -> None:
     use_lora = (args.lora == "always") or (args.lora == "auto" and args.size == "3b" and vram_gb < 35)
     if args.size == "3b" and vram_gb < 35 and not use_lora:
         raise RuntimeError(f"Full bf16 3B SFT+GRPO requires A100 (40/80 GB), got {gpu_name} ({vram_gb:.1f} GB). Use --lora auto.")
+    if use_lora and args.precision not in ("auto", "bf16_pure"):
+        raise RuntimeError(f"--precision {args.precision} does not apply to LoRA (fp32 adapters on a bf16 base).")
 
     preset = PRESETS[args.size]
     base_model = args.base_model or preset["base_model"]
@@ -151,7 +168,8 @@ def main() -> None:
     sft_lr = args.sft_lr or (preset["sft_lr_lora"] if use_lora else preset["sft_lr"])
     grpo_lr = args.grpo_lr or (preset["grpo_lr_lora"] if use_lora else preset["grpo_lr"])
     p55(
-        f"MODE: {'LoRA r=' + str(args.lora_r) + '/a=' + str(int(args.lora_alpha)) if use_lora else 'full-bf16'} | "
+        f"MODE: {'LoRA r=' + str(args.lora_r) + '/a=' + str(int(args.lora_alpha)) if use_lora else 'full'} | "
+        f"precision={args.precision} | "
         f"sft_lr={sft_lr:.1e} | grpo_lr={grpo_lr:.1e} | warmup={args.grpo_warmup_steps} | max_kl={args.grpo_max_kl}"
     )
 
@@ -230,6 +248,8 @@ def main() -> None:
             "--micro-batch", str(sft_micro),
             "--grad-accum", str(sft_accum),
             "--loss-weighting", args.sft_loss_weighting,
+            "--precision", args.precision,
+            "--save-fp32-weights", args.save_fp32_weights,
             "--resume", args.resume,
             "--workers", str(workers),
         ]
@@ -237,7 +257,7 @@ def main() -> None:
             cmd_sft.extend(["--lora", "--lora-r", str(args.lora_r), "--lora-alpha", str(args.lora_alpha)])
         if backup_dir:
             cmd_sft.extend(["--backup-dir", str(backup_dir)])
-        run_step(f"{tag_base} {'LoRA' if use_lora else 'Full bf16'} SFT + Eval", cmd_sft, env)
+        run_step(f"{tag_base} {'LoRA' if use_lora else 'Full'} SFT + Eval", cmd_sft, env)
     else:
         print(f"[SKIP] SFT already exists at {resolve_checkpoint_dir(sft_best) or sft_best}", flush=True)
 
@@ -267,9 +287,18 @@ def main() -> None:
             "--compile-reward", "0.15",
             "--context-ratio", str(args.grpo_context_ratio),
             "--offload-ref", "auto",
+            "--precision", args.precision,
+            "--save-fp32-weights", args.save_fp32_weights,
+            "--kl-guard-mode", args.grpo_kl_guard_mode,
+            "--logprob-temp", args.grpo_logprob_temp,
+            "--loss-agg", args.grpo_loss_agg,
+            "--advantage-norm", args.grpo_advantage_norm,
+            "--max-zero-var-retries", str(args.grpo_max_zero_var_retries),
             "--resume", args.resume,
             "--workers", str(workers),
         ]
+        if args.grpo_clip_eps_high is not None:
+            cmd_grpo.extend(["--clip-eps-high", str(args.grpo_clip_eps_high)])
         if use_lora:
             cmd_grpo.extend(["--lora", "--lora-r", str(args.lora_r), "--lora-alpha", str(args.lora_alpha)])
         if backup_dir:
@@ -291,6 +320,7 @@ def main() -> None:
         "--alphas", *[str(a) for a in args.alphas],
         "--thinking", "off",
         "--out-best-ckpt", str(soup_best),
+        "--fp32-parents", args.soup_fp32_parents,
         "--results-dir", str(results_dir),
         "--workers", str(workers),
     ]

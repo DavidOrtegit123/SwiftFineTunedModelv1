@@ -1,11 +1,15 @@
-"""Phase 2: Full bf16 Supervised Fine-Tuning (SFT) + Swift 6.4 Benchmark Evaluation.
+"""Phase 2: Full Supervised Fine-Tuning (SFT) + Swift 6.4 Benchmark Evaluation.
 
 Designed for sub-1B Qwen models (Qwen2.5-Coder-0.5B-Instruct, Qwen3-0.6B, Qwen3.5-0.8B)
 on Google Colab L4/A100 GPUs. Pure PyTorch + transformers (no trl/datasets version conflicts):
-  - Exact assistant-only cross-entropy loss masking
-  - Full bf16 weights + gradient checkpointing + AdamW + cosine LR schedule
-  - Best validation checkpointing
+  - Exact assistant-only cross-entropy loss masking (fails closed if the prompt tokens are not a prefix)
+  - `--precision`: fp32 master weights under bf16 autocast, Kahan-compensated bf16 AdamW, or the v3 full-bf16
+    AdamW (`bf16_pure`); `auto` picks fp32 master weights when they fit (scripts/bf16_optim.py)
+  - Gradient checkpointing + AdamW + cosine LR schedule
+  - Best validation checkpointing; checkpoints are always saved in bf16
   - Automatic post-SFT evaluation on SwiftEval-25 + HumanEval-Swift using Swift 6.4
+
+v3 reproduction: `--precision bf16_pure --loss-weighting micro_batch`.
 """
 
 from __future__ import annotations
@@ -29,12 +33,32 @@ REPO_DIR = Path(__file__).resolve().parents[1]
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
+from scripts.bf16_optim import (
+    FP32_WEIGHTS_FILE,
+    PRECISION_CHOICES,
+    autocast_factory,
+    cast_parameters_,
+    fp32_master_state,
+    load_dtype_for,
+    make_optimizer,
+    resolve_precision,
+    save_bf16_pretrained,
+    save_fp32_weights,
+    static_footprint_gb,
+    train_dtype,
+    want_fp32_weights,
+)
 from scripts.lora_utils import (
     apply_lora,
     enable_grad_checkpointing,
     save_merged_pretrained,
     trainable_parameters,
 )
+
+# Arguments that change the training trajectory; with the data hashes and the resolved precision they form the
+# resume fingerprint, so a saved state from a different configuration is refused.
+RUN_FP_ARGS = ("thinking", "epochs", "lr", "micro_batch", "grad_accum", "max_seq_len", "lora", "lora_r",
+               "lora_alpha", "lora_dropout", "seed", "loss_weighting")
 from scripts.train_state import (
     atomic_write_dir,
     epoch_order,
@@ -90,10 +114,14 @@ def tokenize_sft_examples(
     thinking: str = "off",
     max_seq_len: int = 2048,
 ) -> list[tuple[list[int], list[int]]]:
-    """Build (input_ids, labels) pairs with prompt tokens masked to -100."""
+    """Build (input_ids, labels) pairs with prompt tokens masked to -100.
+
+    The prompt's tokens must be a prefix of the full conversation's tokens, or the mask would cover the wrong
+    tokens. A mismatch (e.g. a chat template or tokenizer merge that rewrites the boundary) raises ValueError.
+    """
     dataset: list[tuple[list[int], list[int]]] = []
     skipped = 0
-    for r in rows:
+    for idx, r in enumerate(rows):
         prompt_msgs = [
             {"role": "system", "content": r["system"]},
             {"role": "user", "content": r["user"]},
@@ -104,6 +132,11 @@ def tokenize_sft_examples(
 
         p_ids = tokenizer(prompt_str, add_special_tokens=False)["input_ids"]
         f_ids = tokenizer(full_str, add_special_tokens=False)["input_ids"]
+        if list(f_ids[: len(p_ids)]) != list(p_ids):
+            raise ValueError(
+                f"SFT example {idx}: the {len(p_ids)} prompt tokens are not a prefix of the {len(f_ids)} full "
+                "conversation tokens; refusing to mask labels at a shifted boundary"
+            )
         if len(f_ids) <= len(p_ids) + 4 or len(f_ids) > max_seq_len:
             skipped += 1
             continue
@@ -134,16 +167,21 @@ def make_batch(items: list[tuple[list[int], list[int]]], pad_id: int, device):
     )
 
 
-def evaluate_val_loss(model, val_data: list[tuple[list[int], list[int]]], pad_id: int, batch_size: int, device) -> float:
+def evaluate_val_loss(model, val_data: list[tuple[list[int], list[int]]], pad_id: int, batch_size: int, device,
+                      autocast=None) -> float:
+    import contextlib
+
     import torch
 
+    amp = autocast or contextlib.nullcontext
     model.eval()
     total_loss = 0.0
     total_tokens = 0
     with torch.no_grad():
         for i in range(0, len(val_data), batch_size):
             ids, mask, labs = make_batch(val_data[i : i + batch_size], pad_id, device)
-            out = model(input_ids=ids, attention_mask=mask, labels=labs)
+            with amp():
+                out = model(input_ids=ids, attention_mask=mask, labels=labs)
             n_tok = int((labs != -100).sum().item())
             total_loss += float(out.loss.item()) * n_tok
             total_tokens += n_tok
@@ -350,6 +388,13 @@ def main() -> None:
                     help="Save resumable state every N optimizer steps; it is always saved at each epoch end (0 = epoch ends only).")
     ap.add_argument("--resume", choices=["auto", "never", "require"], default="auto",
                     help="auto: resume from a matching saved state if present; never: start over; require: fail without one.")
+    ap.add_argument("--precision", choices=PRECISION_CHOICES, default="auto",
+                    help="auto: fp32_master_bf16 when its static footprint fits the GPU, else bf16_kahan. "
+                         "bf16_pure: the v3 full-bf16 AdamW (discards most small updates); use only to reproduce v3. "
+                         "LoRA always trains fp32 adapters on a bf16 base (auto/bf16_pure).")
+    ap.add_argument("--save-fp32-weights", choices=["auto", "always", "never"], default="auto",
+                    help=f"Also save fp32 master weights as {FP32_WEIGHTS_FILE} in each checkpoint (for fp32 soups). "
+                         "auto: with fp32_master_bf16; always: also bf16_kahan.")
     args = ap.parse_args()
     state_dir = args.state_dir or args.ckpt_dir / "state"
 
@@ -378,7 +423,18 @@ def main() -> None:
     train_data = tokenize_sft_examples(train_rows, tokenizer, thinking=args.thinking, max_seq_len=args.max_seq_len)
     val_data = tokenize_sft_examples(val_rows, tokenizer, thinking=args.thinking, max_seq_len=args.max_seq_len)
 
-    model = load_base_model(args.base_model, dtype).to(device)
+    model = load_base_model(args.base_model, load_dtype_for(args.precision, lora=args.lora, low_dtype=dtype))
+    n_params = sum(p.numel() for p in model.parameters())
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+    try:
+        precision = resolve_precision(args.precision, lora=args.lora, n_params=n_params, vram_gb=vram_gb,
+                                      bf16_ok=bf16_ok)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    cast_parameters_(model, train_dtype(precision, dtype))
+    model = model.to(device)
+    amp = autocast_factory(precision, device)
+    save_fp32 = want_fp32_weights(args.save_fp32_weights, precision)
     if args.lora:
         n_wrapped, n_trainable = apply_lora(model, r=args.lora_r, alpha=args.lora_alpha, dropout=args.lora_dropout)
         n_total = sum(p.numel() for p in model.parameters())
@@ -388,18 +444,16 @@ def main() -> None:
             flush=True,
         )
     else:
-        n_params = sum(p.numel() for p in model.parameters())
-        print(f"Model parameters: {n_params / 1e6:.1f}M (100% trainable full bf16 SFT)", flush=True)
+        print(f"Model parameters: {n_params / 1e6:.1f}M (100% trainable) | precision={precision} "
+              f"(static ~{static_footprint_gb(precision, n_params):.1f} GB of {vram_gb:.1f} GB) | "
+              f"fp32 weights saved: {save_fp32}", flush=True)
 
     if hasattr(model.config, "use_cache"):
         model.config.use_cache = False
     enable_grad_checkpointing(model)
 
     opt_params = trainable_parameters(model)
-    try:
-        optimizer = torch.optim.AdamW(opt_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
-    except Exception:
-        optimizer = torch.optim.AdamW(opt_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
+    optimizer = make_optimizer(precision, opt_params, lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
     steps_per_epoch = math.ceil(len(train_data) / (args.micro_batch * args.grad_accum))
     total_steps = max(1, steps_per_epoch * args.epochs)
     warmup_steps = max(1, int(0.06 * total_steps))
@@ -420,8 +474,8 @@ def main() -> None:
         "kind": "sft", "base_model": str(args.base_model),
         "sft_train_sha256": file_sha256(args.data_dir / "sft_train.jsonl"),
         "sft_val_sha256": file_sha256(args.data_dir / "sft_val.jsonl"),
-        **{k: getattr(args, k) for k in ("thinking", "epochs", "lr", "micro_batch", "grad_accum", "max_seq_len",
-                                         "lora", "lora_r", "lora_alpha", "lora_dropout", "seed", "loss_weighting")},
+        "precision": precision,
+        **{k: getattr(args, k) for k in RUN_FP_ARGS},
     })
     backup_state = args.backup_dir / "state" / f"{args.ckpt_dir.name}_{state_dir.name}" if args.backup_dir else None
     backup_best = args.backup_dir / "checkpoints" / args.ckpt_dir.name / "best" if args.backup_dir else None
@@ -446,7 +500,7 @@ def main() -> None:
         t0 = time.time() - float(meta["elapsed_s"])
         print(f"Resumed SFT from {state_dir}: epoch {start_epoch}, step {global_step}/{total_steps}", flush=True)
     else:
-        init_val = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device)
+        init_val = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device, autocast=amp)
         print(f"Initial val_loss (epoch 0): {init_val:.4f}", flush=True)
         best_val = init_val
         best_saved = False
@@ -472,12 +526,18 @@ def main() -> None:
 
     def _save_model(dst: Path) -> None:
         adapters = lora_adapter_state(model) if args.lora else None
+        master = fp32_master_state(model, optimizer) if save_fp32 else None
 
         def build(tmp: Path) -> None:
-            save_merged_pretrained(model, tmp)
+            if args.lora:
+                save_merged_pretrained(model, tmp)
+            else:
+                save_bf16_pretrained(model, tmp, dtype)  # deployment weights stay bf16 whatever the precision
             tokenizer.save_pretrained(tmp)
             if adapters is not None:
                 torch.save(adapters, tmp / "lora_adapters_fp32.pt")
+            if master is not None:
+                save_fp32_weights(master, tmp / FP32_WEIGHTS_FILE, precision=precision)
 
         atomic_write_dir(dst, build)
 
@@ -498,8 +558,9 @@ def main() -> None:
             step_loss = 0.0
             for sub, w in zip(subs, weights):
                 ids, mask, labs = make_batch(sub, tokenizer.pad_token_id, device)
-                out = model(input_ids=ids, attention_mask=mask, labels=labs)
-                loss = out.loss * w  # token mode: the step loss is the token mean over the whole step
+                with amp():
+                    out = model(input_ids=ids, attention_mask=mask, labels=labs)
+                loss = out.loss.float() * w  # token mode: the step loss is the token mean over the whole step
                 loss.backward()
                 step_loss += float(loss.item())
 
@@ -521,7 +582,8 @@ def main() -> None:
                     flush=True,
                 )
 
-        val_loss = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device)
+        val_loss = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device,
+                                     autocast=amp)
         avg_train = running_loss / max(1, steps_per_epoch)
         print(f"Epoch {epoch} complete: train_loss={avg_train:.4f}, val_loss={val_loss:.4f}", flush=True)
         history.append({"epoch": epoch, "train_loss": round(avg_train, 4), "val_loss": round(val_loss, 4)})
@@ -545,7 +607,7 @@ def main() -> None:
     eval_dir = resolved_best if resolved_best is not None else resolved_final
     eval_name = "best" if resolved_best is not None else "final"
     print(f"\nEvaluating checkpoint {eval_dir} on SwiftEval-25 & HumanEval-Swift...", flush=True)
-    del model, optimizer, scheduler
+    del model, opt_params, optimizer, scheduler
     gc.collect()
     torch.cuda.empty_cache()
 
@@ -562,6 +624,7 @@ def main() -> None:
     )
     rep["sft_history"] = history
     rep["sft_loss_weighting"] = args.loss_weighting
+    rep["precision"] = precision
     rep["sft_elapsed_min"] = round((time.time() - t0) / 60, 2)
     if args.lora:
         rep["lora"] = {"r": args.lora_r, "alpha": args.lora_alpha, "dropout": args.lora_dropout}
