@@ -1,0 +1,178 @@
+{
+  "schema_version": "round4.eval_config.v2",
+  "created_utc": "2026-12-14T06:04:30.036799+00:00",
+  "frozen": true,
+  "prompt_format": {
+    "thinking": "off",
+    "templates": {
+      "system_prompt": "You are an expert Swift programmer.",
+      "swifteval_user_template": "Write Swift code for the following task.\n\nTask: {query}\n\n{context_block}Implement this declaration:\n```swift\n{entrypoint}\n```\n\nReturn only the complete Swift implementation in a single ```swift code block. Do not include tests, example usage, or a main function.",
+      "swifteval_context_block": "These declarations already exist. Use them but do not repeat them:\n```swift\n{context}\n```\n\n",
+      "humaneval_user_template": "Complete the following Swift function.\n\n```swift\n{prompt}\n```\n\nReturn only the complete Swift implementation (including the full function declaration and any needed imports or helpers) in a single ```swift code block. Do not include tests, assert statements, or example usage.",
+      "round4_context_user_template": "Write Swift code for the following task.\n\nTask: {task}\n\n{context_block}Implement this declaration:\n```swift\n{entrypoint}\n```\n\nReturn only the complete Swift implementation in a single ```swift code block. Do not include tests, example usage, or a main function.",
+      "round4_algo_user_template": "Write a Swift function for the following task.\n\nTask: {task}\n\nImplement this function:\n```swift\n{entrypoint}\n```\n\nReturn only the complete Swift implementation in a single ```swift code block. Do not include tests, example usage, or a main function."
+    },
+    "template_hashes": {
+      "system_prompt": "7fd42ef2c963c575a67188a9f3299378abc5ba3882321e884df80717f672c18e",
+      "swifteval_user_template": "016161948aecb615a995baad381389e19f56c821955b290bb2aed75a41796217",
+      "swifteval_context_block": "748522534a2eb9ad23f55a17b2728ccc131644cfd05c1bc302249c69285abf65",
+      "humaneval_user_template": "288dc817be482e9fabbe1997190b6f1892bb47e5176e4004ae8b0b2aec7a9658",
+      "round4_context_user_template": "ee56ea8d414803d29aa5985d0d519b7ba44a4e9f8005240159fb17611b7a4d66",
+      "round4_algo_user_template": "32d7b403fb2ed65028418b2a3577a0967a2ea7f3c17e59d06affa99d5685dac8"
+    }
+  },
+  "compiler": {
+    "docker_image": "swift@sha256:ba9cf5581a1e3995eea88826033863114e2dbca8c0e7f6af1988d7cbb3fdce40",
+    "docker_image_tag": "swift:6.4-bookworm",
+    "flags": [
+      "-swift-version",
+      "5",
+      "-Onone"
+    ],
+    "compile_timeout_s": 60,
+    "run_timeout_s": 5,
+    "host_execution_forbidden": true,
+    "sandbox_flags": [
+      "--network",
+      "none",
+      "--read-only",
+      "--cap-drop",
+      "ALL"
+    ],
+    "pass_marker_policy": "r4-marker-v2"
+  },
+  "seeds": {
+    "training_seeds": [
+      42
+    ],
+    "decoding_seeds": [
+      101,
+      202
+    ],
+    "bootstrap_seed": 42
+  },
+  "decoding": {
+    "private_dev": {
+      "seeds": [
+        101,
+        202
+      ],
+      "samples_per_problem_per_seed": 1,
+      "do_sample": true,
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "top_k": 0,
+      "max_new_tokens": 1024,
+      "thinking": "off"
+    },
+    "sealed_test": {
+      "seeds": [
+        101,
+        202
+      ],
+      "samples_per_problem_per_seed": 1,
+      "do_sample": true,
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "top_k": 0,
+      "max_new_tokens": 1024,
+      "thinking": "off",
+      "locked": true,
+      "allow_scoring": false,
+      "max_evaluations": 1,
+      "requires_astra_finalist_lock": true
+    },
+    "public_final_swifteval": {
+      "seed": 101,
+      "n_samples": 20,
+      "do_sample": true,
+      "temperature": 0.2,
+      "top_p": 0.95,
+      "top_k": 0,
+      "max_new_tokens": 1024,
+      "thinking": "off",
+      "excluded_apple_only_ids": [
+        3,
+        23,
+        25
+      ],
+      "historical_n5_label": "swifteval_n5_historical"
+    },
+    "public_final_humaneval_swift": {
+      "seed": 101,
+      "n_samples": 1,
+      "do_sample": false,
+      "temperature": 0.0,
+      "top_p": 1.0,
+      "top_k": 0,
+      "max_new_tokens": 1024,
+      "thinking": "off"
+    }
+  },
+  "scoring": {
+    "primary_metric": "dev_pass_at_1",
+    "guardrails": [
+      "dev_compile_rate",
+      "context_pass_at_1",
+      "context_compile_rate",
+      "algo_pass_at_1",
+      "algo_compile_rate"
+    ],
+    "selection_tiebreakers": [
+      "dev_pass_at_1",
+      "dev_compile_rate",
+      "cost_metric"
+    ],
+    "task_level_outcomes_required": true,
+    "promotion_gates": {
+      "baseline_model_tag": "SwiftCoder-0.5B-RLVR",
+      "require_both_decoding_seeds": true,
+      "require_dev_pass_at_1_gain": true,
+      "require_context_compile_gain": true,
+      "max_algo_pass_at_1_regression_pp": 2.0,
+      "require_paired_family_sensitivity": true
+    },
+    "paired_bootstrap": {
+      "draws": 20000,
+      "seed": 42,
+      "ci_indices": [
+        500,
+        19499
+      ],
+      "reset_rng_per_comparison": true
+    }
+  },
+  "marker_policy": {
+    "version": "r4-marker-v2",
+    "marker_prefix": "__SWIFT_UNIT_PASS",
+    "marker_format": "{prefix}_{32 lowercase hex}__",
+    "marker_entropy_bits": 128,
+    "marker_source": "secrets.token_hex per job, never persisted",
+    "emission": "after all tests, print(\"\\n\" + marker): the marker starts on a fresh line",
+    "pass_rule": "run status ok and exactly one stdout line equal to the marker and exactly one occurrence",
+    "reject_code_mentioning_prefixes": [
+      "__SWIFTBENCH_PASS",
+      "__SWIFT_UNIT_PASS"
+    ],
+    "redact_diagnostics": true,
+    "redaction_token": "<redacted-pass-marker>"
+  },
+  "marker_policy_hash": "c32ddd6c9efac9bc1215aa4fa9f49daf623bcaff8e3fe2a2104cd0b7c8f16ffa",
+  "provenance": {
+    "v1_config_path": "configs/round4_eval_config.json",
+    "v1_config_hash": "e698c8361dd3b083652e7b0685a939cf98cbca99936f8d8c7a148405ab3c3157",
+    "split_manifest_path": "configs/round4_split_manifest.json",
+    "split_manifest_hash": "86727ed20ea0d847dafd7ff5ebad733d24c7b740a0db872e4b636f82178b0c6b",
+    "inherits_v1_sections_unchanged": true
+  },
+  "report_binding": {
+    "report_schema_version": "round4.eval_report.v2",
+    "require_matching_config_hash": true,
+    "require_matching_marker_policy_hash": true,
+    "applies_to": [
+      "compare_private_dev_reports_v2",
+      "select_best_candidate_v2"
+    ]
+  },
+  "config_hash": "c695799baa508b45a9c72a4207443919c0a8c3739fe1b38658cfac5a212d75d7"
+}
