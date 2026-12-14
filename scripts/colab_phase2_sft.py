@@ -41,7 +41,9 @@ from scripts.train_state import (
     file_sha256,
     fingerprint,
     load_train_state,
+    lora_adapter_state,
     micro_batch_weights,
+    resolve_checkpoint_dir,
     restore_from_backup,
     restore_trainable,
     safe_mirror,
@@ -422,6 +424,7 @@ def main() -> None:
                                          "lora", "lora_r", "lora_alpha", "lora_dropout", "seed", "loss_weighting")},
     })
     backup_state = args.backup_dir / "state" / f"{args.ckpt_dir.name}_{state_dir.name}" if args.backup_dir else None
+    backup_best = args.backup_dir / "checkpoints" / args.ckpt_dir.name / "best" if args.backup_dir else None
     if args.resume != "never" and restore_from_backup(state_dir, backup_state):
         print(f"Restored saved SFT state from {backup_state}", flush=True)
     loaded = None if args.resume == "never" else load_train_state(state_dir, expected_fingerprint=run_fp,
@@ -437,12 +440,16 @@ def main() -> None:
         start_epoch, start_pos = int(meta["epoch"]), int(meta["batch_start"])
         global_step, running_loss = int(meta["global_step"]), float(meta["running_loss"])
         best_val, history = float(meta["best_val"]), meta["history"]
+        best_saved = bool(meta.get("best_saved", bool(history) and best_val < float(history[0]["val_loss"])))
+        if best_saved and resolve_checkpoint_dir(best_dir) is None and restore_from_backup(best_dir, backup_best):
+            print(f"Restored saved SFT best checkpoint from {backup_best}", flush=True)
         t0 = time.time() - float(meta["elapsed_s"])
         print(f"Resumed SFT from {state_dir}: epoch {start_epoch}, step {global_step}/{total_steps}", flush=True)
     else:
         init_val = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device)
         print(f"Initial val_loss (epoch 0): {init_val:.4f}", flush=True)
         best_val = init_val
+        best_saved = False
         history = [{"epoch": 0, "val_loss": round(init_val, 4)}]
         start_epoch, start_pos, global_step, running_loss = 1, 0, 0, 0.0
         t0 = time.time()
@@ -453,8 +460,8 @@ def main() -> None:
             tensors={"trainable": trainable_state(model), "optimizer": optimizer.state_dict(),
                      "scheduler": scheduler.state_dict(), "torch_rng": torch_rng_state()},
             meta={"kind": "sft", "fingerprint": run_fp, "epoch": epoch_next, "batch_start": pos_next,
-                  "global_step": global_step, "running_loss": run_loss, "best_val": best_val, "history": history,
-                  "elapsed_s": time.time() - t0},
+                  "global_step": global_step, "running_loss": run_loss, "best_val": best_val,
+                  "best_saved": best_saved, "history": history, "elapsed_s": time.time() - t0},
             saver=torch_saver,
         )
         msg = f"saved state (epoch {epoch_next}, step {global_step}) to {state_dir}"
@@ -464,9 +471,14 @@ def main() -> None:
         print(f"  [state] {msg}", flush=True)
 
     def _save_model(dst: Path) -> None:
+        adapters = lora_adapter_state(model) if args.lora else None
+
         def build(tmp: Path) -> None:
             save_merged_pretrained(model, tmp)
             tokenizer.save_pretrained(tmp)
+            if adapters is not None:
+                torch.save(adapters, tmp / "lora_adapters_fp32.pt")
+
         atomic_write_dir(dst, build)
 
     for epoch in range(start_epoch, args.epochs + 1):
@@ -516,14 +528,22 @@ def main() -> None:
         if val_loss < best_val:
             best_val = val_loss
             _save_model(best_dir)
-            print(f"  -> Saved new best checkpoint ({best_val:.4f}) to {best_dir}", flush=True)
+            best_saved = True
+            msg = f"  -> Saved new best checkpoint ({best_val:.4f}) to {best_dir}"
+            if backup_best is not None:
+                _, mmsg = safe_mirror(best_dir, backup_best)
+                msg += f"; {mmsg}"
+            print(msg, flush=True)
         _save_state(epoch + 1, 0, 0.0)
 
     final_dir = args.ckpt_dir / "final"
     _save_model(final_dir)
 
-    # Load best checkpoint for evaluation if saved
-    eval_dir = best_dir if (best_dir / "config.json").exists() else final_dir
+    # Load best checkpoint for evaluation if saved (resolve atomic swap fallback .old if needed)
+    resolved_best = resolve_checkpoint_dir(best_dir)
+    resolved_final = resolve_checkpoint_dir(final_dir) or final_dir
+    eval_dir = resolved_best if resolved_best is not None else resolved_final
+    eval_name = "best" if resolved_best is not None else "final"
     print(f"\nEvaluating checkpoint {eval_dir} on SwiftEval-25 & HumanEval-Swift...", flush=True)
     del model, optimizer, scheduler
     gc.collect()
@@ -534,7 +554,7 @@ def main() -> None:
         eval_model,
         tokenizer,
         tag=args.tag,
-        model_id=f"{args.base_model}::SFT({eval_dir.name})",
+        model_id=f"{args.base_model}::SFT({eval_name})",
         thinking=args.thinking,
         runs_dir=Path("/content/sft_runs"),
         results_dir=args.results_dir,
@@ -554,7 +574,7 @@ def main() -> None:
             p = args.results_dir / name
             if p.exists():
                 shutil.copy2(p, res_dst / name)
-        ckpt_dst = args.backup_dir / "checkpoints" / args.ckpt_dir.name / eval_dir.name
+        ckpt_dst = args.backup_dir / "checkpoints" / args.ckpt_dir.name / eval_name
         ok, msg = safe_mirror(eval_dir, ckpt_dst)
         print(("" if ok else "[WARN] ") + msg + ("" if ok else f"; checkpoint kept at {eval_dir}"), flush=True)
 

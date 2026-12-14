@@ -25,6 +25,7 @@ from .benchmarks import (
     load_swifteval,
     marker_passed,
     new_pass_marker,
+    redact_markers,
     strip_thinking,
 )
 from .sandbox import (
@@ -149,7 +150,7 @@ def score_file(
                     "passed": False,
                     "status": status,
                     "error_bucket": bucket,
-                    "detail": c.stderr[-500:],
+                    "detail": redact_markers(c.stderr, marker)[-500:],
                 }
             if backend == "colab":
                 res = run_binary_local(c.job_dir)
@@ -169,7 +170,7 @@ def score_file(
             else:
                 status = res.status
                 bucket = res.status
-            detail = (res.stdout + "\n" + res.stderr).strip()[-500:]
+            detail = redact_markers((res.stdout + "\n" + res.stderr).strip(), marker)[-500:]
             return {
                 **r,
                 "compiled": True,

@@ -94,7 +94,7 @@ def score_rollout(
     if ctx and has_redeclaration(ctx, code):
         return -0.25, "redeclaration"
     if code_mentions_marker(code):
-        return 0.0, "marker_in_code"  # never a pass; scored like a compile failure
+        return -0.25, "marker_in_code"  # penalize reward-hacking attempts like redeclaration
 
     # A per-rollout secret marker, printed only after the tests: printing a fixed public marker and exiting early
     # (or beside failing tests) can no longer earn the pass reward.

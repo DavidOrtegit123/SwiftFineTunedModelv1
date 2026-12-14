@@ -564,7 +564,7 @@ def assemble_unit_test_swift(solution: str, tests: str, context: str = "", *, ma
         parts.append(context.strip())
     parts.append(solution)
     parts.append(tests)
-    parts.append(f'print("{marker}")')
+    parts.append(f'print("\\n{marker}")')
     return "\n\n".join(parts) + "\n"
 
 

@@ -22,6 +22,7 @@ if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
 from scripts.colab_phase2_sft import load_base_model, run_benchmark_eval
+from scripts.train_state import atomic_write_dir, safe_mirror
 
 
 def p55(text: str) -> None:
@@ -138,13 +139,8 @@ def main() -> None:
     assert best_alpha is not None
     p55(f"WINNING_SOUP_ALPHA={best_alpha:.2f} score_key={best_key}")
 
-    # Re-materialize the winning alpha and save it cleanly to disk + Drive
+    # Re-materialize the winning alpha and save it atomically to disk + Drive
     interpolate_into(model, sd_sft, sd_grpo, best_alpha, dtype)
-    if args.out_best_ckpt.exists():
-        shutil.rmtree(args.out_best_ckpt)
-    args.out_best_ckpt.mkdir(parents=True, exist_ok=True)
-    model.save_pretrained(args.out_best_ckpt)
-    tokenizer.save_pretrained(args.out_best_ckpt)
     meta = {
         "best_alpha": best_alpha,
         "alphas_tested": args.alphas,
@@ -152,30 +148,19 @@ def main() -> None:
         "grpo_ckpt": str(args.grpo_ckpt),
         "elapsed_min": round((time.time() - t0) / 60, 2),
     }
-    (args.out_best_ckpt / "soup_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    def _build_soup(tmp: Path) -> None:
+        model.save_pretrained(tmp)
+        tokenizer.save_pretrained(tmp)
+        (tmp / "soup_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    atomic_write_dir(args.out_best_ckpt, _build_soup)
     print(f"Saved winning soup (alpha={best_alpha:.2f}) -> {args.out_best_ckpt}", flush=True)
 
     if args.backup_dir:
         ckpt_dst = args.backup_dir / "checkpoints" / args.out_best_ckpt.name
-        try:
-            ckpt_bytes = sum(f.stat().st_size for f in args.out_best_ckpt.rglob("*") if f.is_file())
-            free_bytes = shutil.disk_usage(args.backup_dir).free
-            if ckpt_dst.exists():
-                free_bytes += sum(f.stat().st_size for f in ckpt_dst.rglob("*") if f.is_file())
-            if free_bytes < ckpt_bytes + 512 * 1024 * 1024:
-                print(
-                    f"[WARN] Skipping Drive soup mirror ({free_bytes / 1e9:.1f} GB free < "
-                    f"{ckpt_bytes / 1e9:.1f} GB needed); soup kept at {args.out_best_ckpt}",
-                    flush=True,
-                )
-            else:
-                if ckpt_dst.exists():
-                    shutil.rmtree(ckpt_dst)
-                ckpt_dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(args.out_best_ckpt, ckpt_dst)
-                print(f"Mirrored winning soup checkpoint -> {ckpt_dst}", flush=True)
-        except OSError as e:
-            print(f"[WARN] Drive soup mirror failed ({e}); soup kept at {args.out_best_ckpt}", flush=True)
+        ok, msg = safe_mirror(args.out_best_ckpt, ckpt_dst)
+        print(("" if ok else "[WARN] ") + msg + ("" if ok else f"; soup kept at {args.out_best_ckpt}"), flush=True)
 
     # Print compact summary across ALL results in results_dir (SFT + GRPO + all Soup alphas)
     compact = {}

@@ -1,13 +1,58 @@
 """Pins the bf16 rounding behaviour measured for training-script review item 5 (CPU, synthetic, torch-only)."""
 from __future__ import annotations
 
+import json
+import struct
+import tempfile
 import unittest
+from pathlib import Path
 
 try:
     import torch
     HAS_TORCH = True
 except ImportError:
     HAS_TORCH = False
+
+
+class LocalSafetensorsInspectionTests(unittest.TestCase):
+    def test_inspect_bf16_safetensors_exact_buckets_without_torch(self):
+        import numpy as np
+        from scripts.inspect_local_bf16_weights import inspect_bf16_safetensors
+
+        def f32_to_bf16_u16(vals: list[float]) -> bytes:
+            arr = np.array(vals, dtype=np.float32)
+            return (arr.view(np.uint32) >> 16).astype("<u2").tobytes()
+
+        # 2 values < 2^-8 (0.0, 2^-9), 2 values >= 2^-8 (2^-8, 0.05) in linear_2d; 2 values at 1.0 in norm
+        lin_bytes = f32_to_bf16_u16([0.0, 2 ** -9, 2 ** -8, 0.05])
+        norm_bytes = f32_to_bf16_u16([1.0, 1.0])
+        hdr = json.dumps({
+            "model.layers.0.self_attn.q_proj.weight": {"dtype": "BF16", "shape": [2, 2], "data_offsets": [0, len(lin_bytes)]},
+            "model.layers.0.input_layernorm.weight": {"dtype": "BF16", "shape": [2], "data_offsets": [len(lin_bytes), len(lin_bytes) + len(norm_bytes)]},
+        }).encode("utf-8")
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "tiny.safetensors"
+            p.write_bytes(struct.pack("<Q", len(hdr)) + hdr + lin_bytes + norm_bytes)
+            rep = inspect_bf16_safetensors(p, include_sha256=False)
+
+        self.assertEqual(rep["groups"]["linear_2d"]["elements"], 4)
+        self.assertEqual(rep["groups"]["linear_2d"]["frac_lt_2m8"], 0.5)
+        self.assertEqual(rep["groups"]["linear_2d"]["frac_ge_2m8"], 0.5)
+        self.assertEqual(rep["groups"]["norm"]["elements"], 2)
+        self.assertEqual(rep["groups"]["norm"]["frac_lt_2m8"], 0.0)
+        self.assertEqual(rep["groups"]["norm"]["frac_ge_2m8"], 1.0)
+        self.assertEqual(rep["groups"]["all"]["elements"], 6)
+        self.assertAlmostEqual(rep["groups"]["all"]["frac_lt_2m8"], round(2 / 6, 4))
+
+    def test_recorded_local_05b_weight_summary_is_consistent(self):
+        p = Path(__file__).resolve().parents[1] / "results/bf16_rounding/local_0.5b_weights.json"
+        rep = json.loads(p.read_text(encoding="utf-8"))
+        self.assertEqual(rep["dtypes"], ["BF16"])
+        self.assertEqual(rep["groups"]["all"]["elements"], 494032768)
+        self.assertEqual(rep["groups"]["all"]["tensors"], 290)
+        gsum = sum(rep["groups"][k]["elements"] for k in ("linear_2d", "embed", "norm", "bias"))
+        self.assertEqual(gsum, rep["groups"]["all"]["elements"])
 
 
 @unittest.skipUnless(HAS_TORCH, "torch not installed")

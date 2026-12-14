@@ -154,6 +154,23 @@ class BackupRestoreTests(TmpCase):
         self.assertTrue(T.restore_from_backup(local, backup))
         self.assertEqual(T.load_train_state(local, expected_fingerprint="f", loader=pk_load)[1]["step"], 5)
 
+    def test_restore_from_backup_copies_nested_checkpoint_files_and_resolves_legacy(self):
+        backup = self.make(self.tmp / "drive" / "best", {"config.json": "{}", "sub/adapter.bin": "abc"})
+        local = self.tmp / "content" / "best"
+        self.assertTrue(T.restore_from_backup(local, backup))
+        self.assertEqual((local / "sub" / "adapter.bin").read_text(), "abc")
+        self.assertEqual(T.resolve_checkpoint_dir(local), local)
+        # Crash mid-swap -> .old fallback
+        local.rename(self.tmp / "content" / "best.old")
+        self.assertEqual(T.resolve_checkpoint_dir(local), self.tmp / "content" / "best.old")
+        # Legacy v3 checkpoint (no COMPLETE.json, has config.json)
+        legacy = self.make(self.tmp / "legacy", {"config.json": "{}"}, complete=False)
+        self.assertEqual(T.resolve_checkpoint_dir(legacy), legacy)
+        # Corrupted atomic checkpoint (COMPLETE.json exists but size mismatches) must fail closed
+        corrupt = self.make(self.tmp / "corrupt", {"config.json": "{}"})
+        (corrupt / "config.json").write_text("{corrupted}")
+        self.assertIsNone(T.resolve_checkpoint_dir(corrupt))
+
     def test_local_state_is_never_overwritten_and_missing_backup_is_ignored(self):
         backup, local = self.tmp / "drive" / "state", self.tmp / "content" / "state"
         T.save_train_state(local, tensors={}, meta={"fingerprint": "f", "step": 9}, saver=pk_save)
@@ -237,10 +254,26 @@ class MirrorTests(TmpCase):
         self.assertEqual(sorted(p.name for p in self.dst.parent.iterdir()), ["ckpt"])
 
     def test_scripts_no_longer_delete_before_copy(self):
-        for rel in ("scripts/colab_phase2_sft.py", "scripts/colab_phase3_grpo.py"):
+        for rel in ("scripts/colab_phase2_sft.py", "scripts/colab_phase3_grpo.py", "scripts/colab_soup_sweep.py"):
             src = (REPO / rel).read_text()
             self.assertNotIn("shutil.rmtree(ckpt_dst)", src, rel)
+            self.assertNotIn("shutil.rmtree(args.out_best_ckpt)", src, rel)
             self.assertIn("safe_mirror(", src, rel)
+            self.assertIn("atomic_write_dir(", src, rel)
+
+    def test_sft_mirrors_best_mid_run_saves_lora_adapters_and_scale_runner_coords_resume(self):
+        sft_src = (REPO / "scripts/colab_phase2_sft.py").read_text()
+        self.assertIn("safe_mirror(best_dir, backup_best)", sft_src)
+        self.assertIn("restore_from_backup(best_dir, backup_best)", sft_src)
+        self.assertIn("resolve_checkpoint_dir(best_dir)", sft_src)
+        self.assertIn("lora_adapters_fp32.pt", sft_src)
+        scale_src = (REPO / "scripts/colab_scale_run_all.py").read_text()
+        self.assertIn("resolve_checkpoint_dir(", scale_src)
+        self.assertIn("--sft-loss-weighting", scale_src)
+        self.assertIn("--resume", scale_src)
+        self.assertIn("-sft.json", scale_src)
+        grpo_src = (REPO / "scripts/colab_phase3_grpo.py").read_text()
+        self.assertIn('return -0.25, "marker_in_code"', grpo_src)
 
 
 # ---------------------------------------------------------------- 3. secret pass markers
@@ -255,29 +288,40 @@ class MarkerTests(unittest.TestCase):
     def test_marker_must_be_a_whole_line_exactly_once(self):
         m = B.new_pass_marker()
         self.assertTrue(B.marker_passed(f"log line\n{m}\n", m))
+        self.assertTrue(B.marker_passed(f"no_trailing_nl\r\n{m}\r\n", m))
         self.assertFalse(B.marker_passed(f"{B.PASS_MARKER}\n", m))       # the old public marker
         self.assertFalse(B.marker_passed(f"x{m}\n", m))                   # not a whole line
+        self.assertFalse(B.marker_passed(f" {m} \n", m))                  # whitespace padding rejected
         self.assertFalse(B.marker_passed(f"{m}\n{m}\n", m))              # printed twice
         self.assertFalse(B.marker_passed("", m))
+
+    def test_redact_markers_hides_job_and_static_markers(self):
+        m = B.new_pass_marker()
+        raw = f"err {m} and __SWIFTBENCH_PASS__ and __SWIFT_UNIT_PASS_deadbeef__"
+        redacted = B.redact_markers(raw, m)
+        self.assertNotIn(m, redacted)
+        self.assertNotIn("__SWIFTBENCH_PASS", redacted)
+        self.assertNotIn("__SWIFT_UNIT_PASS", redacted)
+        self.assertEqual(redacted.count(B.REDACTION_TOKEN), 3)
 
     def test_code_mentioning_any_marker_is_flagged(self):
         self.assertTrue(B.code_mentions_marker('print("__SWIFTBENCH_PASS__"); exit(0)'))
         self.assertTrue(B.code_mentions_marker('print("__SWIFT_UNIT_PASS__")'))
         self.assertFalse(B.code_mentions_marker("func f() -> Int { 1 }"))
 
-    def test_assembly_uses_the_given_marker_and_defaults_are_unchanged(self):
+    def test_assembly_uses_fresh_line_and_given_marker_with_defaults_unchanged(self):
         from scripts.colab_phase1_data import UNIT_PASS_MARKER, assemble_unit_test_swift
         m = B.new_pass_marker("__SWIFT_UNIT_PASS")
         src = assemble_unit_test_swift("func f() {}", "assert(true)", marker=m)
-        self.assertIn(f'print("{m}")', src)
+        self.assertIn(f'print("\\n{m}")', src)
         self.assertNotIn(UNIT_PASS_MARKER + '"', src)
-        self.assertIn(f'print("{UNIT_PASS_MARKER}")', assemble_unit_test_swift("func f() {}", "assert(true)"))
+        self.assertIn(f'print("\\n{UNIT_PASS_MARKER}")', assemble_unit_test_swift("func f() {}", "assert(true)"))
         se = B.assemble_swifteval({"tests": "XCTAssertTrue(true)"}, "func f() {}", marker=m)
-        self.assertIn(f'print("{m}")', se)
+        self.assertIn(f'print("\\n{m}")', se)
         self.assertNotIn(B.PASS_MARKER, se)
         self.assertIn(B.PASS_MARKER, B.assemble_swifteval({"tests": "XCTAssertTrue(true)"}, "func f() {}"))
         he = json.loads((REPO / "data/eval/humaneval_swift.jsonl").read_text().splitlines()[0])
-        self.assertIn(f'print("{m}")', B.assemble_humaneval_swift(he, "return 0", marker=m))
+        self.assertIn(f'print("\\n{m}")', B.assemble_humaneval_swift(he, "return 0", marker=m))
 
 
 class FakePool:
@@ -331,6 +375,29 @@ class ScoreFileTests(TmpCase):
         _, pool2 = self.run_score("func f() -> Int { 1 }", lambda src: "")
         self.assertNotEqual(marker_in(pool.sources[0]), marker_in(pool2.sources[0]))
 
+    def test_score_file_redacts_marker_in_run_and_compile_details(self):
+        from eval import score as S
+        rep, pool = self.run_score("func f() -> Int { 1 }", lambda src: "no_nl\n" + marker_in(src) + "\n")
+        m = marker_in(pool.sources[0])
+        self.assertEqual(rep["benchmarks"]["swifteval"]["pass_at_1"], 1.0)
+        self.assertNotIn(m, json.dumps(rep))
+
+        # Compile error whose stderr quotes the marker line must also be redacted
+        runs = self.tmp / "run_err.jsonl"
+        runs.write_text(json.dumps({"benchmark": "swifteval", "problem_id": "1", "text": "```swift\nfunc f() {}\n```"}) + "\n")
+
+        class FailPool(FakePool):
+            def compile(self, source, flags=()):
+                self.sources.append(source)
+                m_inner = marker_in(source)
+                return SimpleNamespace(ok=False, timed_out=False, stderr=f"error near {m_inner}", job_dir=Path("/nonexistent"))
+
+        fpool = FailPool()
+        with mock.patch.object(S, "cleanup_job", lambda d: None):
+            rep_err = S.score_file(runs, pool=fpool, swifteval_probs={"1": {"tests": "XCTAssertTrue(true)"}}, humaneval_probs={})
+        self.assertNotIn(marker_in(fpool.sources[0]), json.dumps(rep_err))
+        self.assertEqual(rep_err["benchmarks"]["swifteval"]["pass_at_1"], 0.0)
+
 
 @unittest.skipUnless(HAS_TORCH, "torch not installed")
 class GRPORewardTests(unittest.TestCase):
@@ -347,7 +414,7 @@ class GRPORewardTests(unittest.TestCase):
         self.assertEqual(self.score("func f() -> Int { 1 }", lambda s: marker_in(s) + "\n"), (1.0, "pass"))
         self.assertEqual(self.score("func f() -> Int { 1 }", lambda s: "__SWIFT_UNIT_PASS__\n"), (0.15, "compiled_only"))
         self.assertEqual(self.score('print("__SWIFT_UNIT_PASS__"); exit(0)', lambda s: "__SWIFT_UNIT_PASS__\n"),
-                         (0.0, "marker_in_code"))
+                         (-0.25, "marker_in_code"))
 
 
 # ---------------------------------------------------------------- 4. token-weighted accumulation

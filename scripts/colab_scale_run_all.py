@@ -22,6 +22,10 @@ import time
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parents[1]
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
+from scripts.train_state import resolve_checkpoint_dir
 
 PRESETS = {
     "1.5b": {
@@ -108,6 +112,8 @@ def main() -> None:
     ap.add_argument("--backup-dir", type=Path, default=None)
     ap.add_argument("--sft-epochs", type=int, default=3)
     ap.add_argument("--sft-lr", type=float, default=None)
+    ap.add_argument("--sft-loss-weighting", choices=["token", "micro_batch"], default="token")
+    ap.add_argument("--resume", choices=["auto", "never", "require"], default="auto")
     ap.add_argument("--grpo-steps", type=int, default=100)
     ap.add_argument("--grpo-prompts-per-step", type=int, default=5)
     ap.add_argument("--grpo-group-size", type=int, default=8)
@@ -189,15 +195,15 @@ def main() -> None:
     grpo_ckpt = work_dir / "checkpoints" / "grpo"
     soup_best = work_dir / "checkpoints" / "soup_best"
 
-    # Resume check from Drive
-    if backup_dir and not (sft_best / "config.json").exists():
-        drive_sft = backup_dir / "checkpoints" / "sft" / "best"
-        if (drive_sft / "config.json").exists():
+    # Resume check from Drive (supports atomic COMPLETE.json / .old and legacy v3 checkpoints)
+    if args.resume != "never" and backup_dir and resolve_checkpoint_dir(sft_best) is None:
+        drive_sft = resolve_checkpoint_dir(backup_dir / "checkpoints" / "sft" / "best")
+        if drive_sft is not None:
             print(f"[RESUME] Restoring SFT checkpoint from {drive_sft}...", flush=True)
             shutil.copytree(drive_sft, sft_best, dirs_exist_ok=True)
-    if backup_dir and not (grpo_ckpt / "config.json").exists():
-        drive_grpo = backup_dir / "checkpoints" / "grpo"
-        if (drive_grpo / "config.json").exists():
+    if args.resume != "never" and backup_dir and resolve_checkpoint_dir(grpo_ckpt) is None:
+        drive_grpo = resolve_checkpoint_dir(backup_dir / "checkpoints" / "grpo")
+        if drive_grpo is not None:
             print(f"[RESUME] Restoring GRPO checkpoint from {drive_grpo}...", flush=True)
             shutil.copytree(drive_grpo, grpo_ckpt, dirs_exist_ok=True)
     if backup_dir and (backup_dir / "results").exists():
@@ -207,8 +213,10 @@ def main() -> None:
 
     t_all = time.time()
 
-    # 1. Stage 1: Full bf16 SFT
-    if not args.skip_sft and not (sft_best / "config.json").exists():
+    # 1. Stage 1: Full bf16 or LoRA SFT (skip only when both checkpoint and eval results exist, so mid-run Drive
+    #    backups of epoch-N `best` still resume through remaining epochs via colab_phase2_sft.py --resume auto).
+    sft_done = resolve_checkpoint_dir(sft_best) is not None and (results_dir / f"{tag_base}-sft.json").exists()
+    if not args.skip_sft and (args.resume == "never" or not sft_done):
         cmd_sft = [
             sys.executable, "-u", "scripts/colab_phase2_sft.py",
             "--base-model", base_model,
@@ -221,6 +229,8 @@ def main() -> None:
             "--lr", str(sft_lr),
             "--micro-batch", str(sft_micro),
             "--grad-accum", str(sft_accum),
+            "--loss-weighting", args.sft_loss_weighting,
+            "--resume", args.resume,
             "--workers", str(workers),
         ]
         if use_lora:
@@ -229,14 +239,15 @@ def main() -> None:
             cmd_sft.extend(["--backup-dir", str(backup_dir)])
         run_step(f"{tag_base} {'LoRA' if use_lora else 'Full bf16'} SFT + Eval", cmd_sft, env)
     else:
-        print(f"[SKIP] SFT already exists at {sft_best}", flush=True)
+        print(f"[SKIP] SFT already exists at {resolve_checkpoint_dir(sft_best) or sft_best}", flush=True)
 
-    if not (sft_best / "config.json").exists():
-        sft_best = sft_ckpt_dir / "final"
-    assert (sft_best / "config.json").exists(), f"Missing SFT checkpoint at {sft_best}"
+    resolved_sft = resolve_checkpoint_dir(sft_best) or resolve_checkpoint_dir(sft_ckpt_dir / "final")
+    assert resolved_sft is not None, f"Missing SFT checkpoint at {sft_best}"
+    sft_best = resolved_sft
 
     # 2. Stage 2: 40/60 Stratified GRPO (RLVR)
-    if not args.skip_grpo and not (grpo_ckpt / "config.json").exists():
+    grpo_done = resolve_checkpoint_dir(grpo_ckpt) is not None and (results_dir / f"{tag_base}-grpo.json").exists()
+    if not args.skip_grpo and (args.resume == "never" or not grpo_done):
         cmd_grpo = [
             sys.executable, "-u", "scripts/colab_phase3_grpo.py",
             "--sft-ckpt", str(sft_best),
@@ -256,6 +267,7 @@ def main() -> None:
             "--compile-reward", "0.15",
             "--context-ratio", str(args.grpo_context_ratio),
             "--offload-ref", "auto",
+            "--resume", args.resume,
             "--workers", str(workers),
         ]
         if use_lora:
@@ -264,9 +276,11 @@ def main() -> None:
             cmd_grpo.extend(["--backup-dir", str(backup_dir)])
         run_step(f"{tag_base} {'LoRA ' if use_lora else ''}40/60 Stratified GRPO + Eval", cmd_grpo, env)
     else:
-        print(f"[SKIP] GRPO already exists at {grpo_ckpt}", flush=True)
+        print(f"[SKIP] GRPO already exists at {resolve_checkpoint_dir(grpo_ckpt) or grpo_ckpt}", flush=True)
 
-    assert (grpo_ckpt / "config.json").exists(), f"Missing GRPO checkpoint at {grpo_ckpt}"
+    resolved_grpo = resolve_checkpoint_dir(grpo_ckpt)
+    assert resolved_grpo is not None, f"Missing GRPO checkpoint at {grpo_ckpt}"
+    grpo_ckpt = resolved_grpo
 
     # 3. Stage 3: Same-Basin Model Soup Sweep
     cmd_soup = [

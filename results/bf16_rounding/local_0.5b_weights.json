@@ -1,0 +1,636 @@
+{
+  "checkpoint": "checkpoints/release/bf16/model.safetensors",
+  "bytes": 988097824,
+  "sha256": "546fff8e46acb220209e2b0c168bf808101b2d7410cdf12dd0371e5250b35abe",
+  "dtypes": [
+    "BF16"
+  ],
+  "groups": {
+    "all": {
+      "tensors": 290,
+      "elements": 494032768,
+      "rms": 0.040323,
+      "frac_lt_2m8": 0.1747,
+      "frac_ge_2m8": 0.8253,
+      "frac_lt_2m7": 0.3392,
+      "frac_ge_2m7": 0.6608,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 21901929,
+          "share": 0.0443
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 64422909,
+          "share": 0.1304
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 212386800,
+          "share": 0.4299
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 192196459,
+          "share": 0.389
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 3124671,
+          "share": 0.0063
+        }
+      ]
+    },
+    "linear_2d": {
+      "tensors": 168,
+      "elements": 357826560,
+      "rms": 0.021054,
+      "frac_lt_2m8": 0.1706,
+      "frac_ge_2m8": 0.8294,
+      "frac_lt_2m7": 0.3304,
+      "frac_ge_2m7": 0.6696,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 15606261,
+          "share": 0.0436
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 45435861,
+          "share": 0.127
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 149394201,
+          "share": 0.4175
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 144503902,
+          "share": 0.4038
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 2886335,
+          "share": 0.0081
+        }
+      ]
+    },
+    "embed": {
+      "tensors": 1,
+      "elements": 136134656,
+      "rms": 0.017321,
+      "frac_lt_2m8": 0.1857,
+      "frac_ge_2m8": 0.8143,
+      "frac_lt_2m7": 0.3627,
+      "frac_ge_2m7": 0.6373,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 6295580,
+          "share": 0.0462
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 18986821,
+          "share": 0.1395
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 62991605,
+          "share": 0.4627
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 47688783,
+          "share": 0.3503
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 171867,
+          "share": 0.0013
+        }
+      ]
+    },
+    "norm": {
+      "tensors": 49,
+      "elements": 43904,
+      "rms": 1.904855,
+      "frac_lt_2m8": 0.0,
+      "frac_ge_2m8": 1.0,
+      "frac_lt_2m7": 0.0003,
+      "frac_ge_2m7": 0.9997,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 0,
+          "share": 0.0
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 2,
+          "share": 0.0
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 9,
+          "share": 0.0002
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 665,
+          "share": 0.0151
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 43228,
+          "share": 0.9846
+        }
+      ]
+    },
+    "bias": {
+      "tensors": 72,
+      "elements": 27648,
+      "rms": 4.009685,
+      "frac_lt_2m8": 0.0113,
+      "frac_ge_2m8": 0.9887,
+      "frac_lt_2m7": 0.0231,
+      "frac_ge_2m7": 0.9769,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 88,
+          "share": 0.0032
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 225,
+          "share": 0.0081
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 985,
+          "share": 0.0356
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 3109,
+          "share": 0.1124
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 23241,
+          "share": 0.8406
+        }
+      ]
+    }
+  },
+  "linear_projections": {
+    "down_proj": {
+      "tensors": 24,
+      "elements": 104595456,
+      "rms": 0.019509,
+      "frac_lt_2m8": 0.1797,
+      "frac_ge_2m8": 0.8203,
+      "frac_lt_2m7": 0.3475,
+      "frac_ge_2m7": 0.6525,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 4794429,
+          "share": 0.0458
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 13999879,
+          "share": 0.1338
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 45215133,
+          "share": 0.4323
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 40148002,
+          "share": 0.3838
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 438013,
+          "share": 0.0042
+        }
+      ]
+    },
+    "gate_proj": {
+      "tensors": 24,
+      "elements": 104595456,
+      "rms": 0.022267,
+      "frac_lt_2m8": 0.1548,
+      "frac_ge_2m8": 0.8452,
+      "frac_lt_2m7": 0.3041,
+      "frac_ge_2m7": 0.6959,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 4108366,
+          "share": 0.0393
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 12083704,
+          "share": 0.1155
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 41907707,
+          "share": 0.4007
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 45373028,
+          "share": 0.4338
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 1122651,
+          "share": 0.0107
+        }
+      ]
+    },
+    "k_proj": {
+      "tensors": 24,
+      "elements": 2752512,
+      "rms": 0.029758,
+      "frac_lt_2m8": 0.1701,
+      "frac_ge_2m8": 0.8299,
+      "frac_lt_2m7": 0.3199,
+      "frac_ge_2m7": 0.6801,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 123119,
+          "share": 0.0447
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 345148,
+          "share": 0.1254
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 1048377,
+          "share": 0.3809
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 1125155,
+          "share": 0.4088
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 110713,
+          "share": 0.0402
+        }
+      ]
+    },
+    "o_proj": {
+      "tensors": 24,
+      "elements": 19267584,
+      "rms": 0.018951,
+      "frac_lt_2m8": 0.2163,
+      "frac_ge_2m8": 0.7837,
+      "frac_lt_2m7": 0.4025,
+      "frac_ge_2m7": 0.5975,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 1081729,
+          "share": 0.0561
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 3086495,
+          "share": 0.1602
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 8625689,
+          "share": 0.4477
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 6341572,
+          "share": 0.3291
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 132099,
+          "share": 0.0069
+        }
+      ]
+    },
+    "q_proj": {
+      "tensors": 24,
+      "elements": 19267584,
+      "rms": 0.026637,
+      "frac_lt_2m8": 0.1951,
+      "frac_ge_2m8": 0.8049,
+      "frac_lt_2m7": 0.3552,
+      "frac_ge_2m7": 0.6448,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 1009893,
+          "share": 0.0524
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 2748480,
+          "share": 0.1426
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 7538438,
+          "share": 0.3912
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 7393359,
+          "share": 0.3837
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 577414,
+          "share": 0.03
+        }
+      ]
+    },
+    "up_proj": {
+      "tensors": 24,
+      "elements": 104595456,
+      "rms": 0.020212,
+      "frac_lt_2m8": 0.1635,
+      "frac_ge_2m8": 0.8365,
+      "frac_lt_2m7": 0.3207,
+      "frac_ge_2m7": 0.6793,
+      "frac_zero": 0.0,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 4341025,
+          "share": 0.0415
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 12764409,
+          "share": 0.122
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 43865124,
+          "share": 0.4194
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 43151877,
+          "share": 0.4126
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 473021,
+          "share": 0.0045
+        }
+      ]
+    },
+    "v_proj": {
+      "tensors": 24,
+      "elements": 2752512,
+      "rms": 0.020749,
+      "frac_lt_2m8": 0.2018,
+      "frac_ge_2m8": 0.7982,
+      "frac_lt_2m7": 0.377,
+      "frac_ge_2m7": 0.623,
+      "frac_zero": 1e-06,
+      "by_abs_weight": [
+        {
+          "abs_w_range": [
+            0.0,
+            0.0009765625
+          ],
+          "count": 147700,
+          "share": 0.0537
+        },
+        {
+          "abs_w_range": [
+            0.0009765625,
+            0.00390625
+          ],
+          "count": 407746,
+          "share": 0.1481
+        },
+        {
+          "abs_w_range": [
+            0.00390625,
+            0.015625
+          ],
+          "count": 1193733,
+          "share": 0.4337
+        },
+        {
+          "abs_w_range": [
+            0.015625,
+            0.0625
+          ],
+          "count": 970909,
+          "share": 0.3527
+        },
+        {
+          "abs_w_range": [
+            0.0625,
+            null
+          ],
+          "count": 32424,
+          "share": 0.0118
+        }
+      ]
+    }
+  }
+}

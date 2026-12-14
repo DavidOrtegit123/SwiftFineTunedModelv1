@@ -78,6 +78,16 @@ def resolve_dir(dst: Path) -> Path | None:
     return None
 
 
+def resolve_checkpoint_dir(dst: Path) -> Path | None:
+    """Resolve an atomic checkpoint directory (`dst` or `dst.old`), with fallback for legacy pre-manifest checkpoints."""
+    found = resolve_dir(dst)
+    if found is not None:
+        return found
+    if dst.is_dir() and not (dst / COMPLETE).exists() and (dst / "config.json").is_file():
+        return dst
+    return None
+
+
 def atomic_write_dir(dst: Path, build: Callable[[Path], None]) -> None:
     """Build a directory in a temporary sibling, mark it complete, then swap it in."""
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -119,14 +129,22 @@ def safe_mirror(src: Path, dst: Path, *, reserve_bytes: int = 512 * 1024 * 1024,
 
 
 def restore_from_backup(state_dir: Path, backup_state: Path | None) -> bool:
-    """On a fresh VM the local state is gone: copy the newest complete backup in. Never overwrites local state."""
+    """On a fresh VM the local directory is gone: copy the newest complete backup in. Never overwrites a complete local copy."""
     if backup_state is None or resolve_dir(state_dir) is not None:
         return False
     src = resolve_dir(backup_state)
     if src is None:
         return False
-    atomic_write_dir(state_dir, lambda tmp: [shutil.copy2(p, tmp / p.name) for p in src.iterdir()
-                                             if p.is_file() and p.name != COMPLETE])
+
+    def _copy(tmp: Path) -> None:
+        for p in sorted(src.rglob("*")):
+            if p.is_file() and p.name != COMPLETE:
+                rel = p.relative_to(src)
+                out = tmp / rel
+                out.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(p, out)
+
+    atomic_write_dir(state_dir, _copy)
     return True
 
 

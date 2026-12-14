@@ -23,6 +23,8 @@ APPLE_ONLY_SWIFTEVAL = {3, 23, 25}
 PASS_MARKER = "__SWIFTBENCH_PASS__"
 # Every pass marker in this repository starts with one of these. Generated code that mentions one is never a pass.
 MARKER_PREFIXES = ("__SWIFTBENCH_PASS", "__SWIFT_UNIT_PASS")
+MARKER_RE = re.compile(r"__SWIFT(?:BENCH|_UNIT)_PASS(?:_[0-9a-f]*)?__")
+REDACTION_TOKEN = "<redacted-pass-marker>"
 
 
 def new_pass_marker(prefix: str = "__SWIFTBENCH_PASS") -> str:
@@ -36,9 +38,16 @@ def code_mentions_marker(code: str) -> bool:
 
 
 def marker_passed(stdout: str, marker: str) -> bool:
-    """True only when the marker appears as a whole stdout line, exactly once."""
-    lines = [ln.strip() for ln in stdout.splitlines()]
+    """True only when the marker appears as an exact whole stdout line (no stripping), exactly once."""
+    lines = stdout.replace("\r\n", "\n").split("\n")
     return lines.count(marker) == 1 and stdout.count(marker) == 1
+
+
+def redact_markers(text: str, marker: str | None = None) -> str:
+    """Replace the job marker and any repository marker-shaped token in stored diagnostics."""
+    if marker:
+        text = text.replace(marker, REDACTION_TOKEN)
+    return MARKER_RE.sub(REDACTION_TOKEN, text)
 
 SYSTEM_PROMPT = "You are an expert Swift programmer."
 
@@ -179,7 +188,7 @@ def assemble_swifteval(problem: dict, code: str, *, marker: str = PASS_MARKER) -
         shim,
         "func __swiftevalTests() async throws {\n" + problem["tests"] + "\n}",
         'do { try await __swiftevalTests() } catch { __swiftevalFail("uncaught error \\(error)", "", 0) }',
-        f'if __swiftevalFailures == 0 {{ print("{marker}") }} else {{ print("failures: \\(__swiftevalFailures)") }}',
+        f'if __swiftevalFailures == 0 {{ print("\\n{marker}") }} else {{ print("failures: \\(__swiftevalFailures)") }}',
     ])
     return "\n\n".join(parts) + "\n"
 
@@ -239,7 +248,7 @@ def assemble_humaneval_swift(problem: dict, code: str, *, marker: str = PASS_MAR
         # Completion-style body only: splice into MultiPL-E's original prompt + tests.
         parts.append(prompt + code + "\n" + tests)
 
-    parts.append(f'print("{marker}")')
+    parts.append(f'print("\\n{marker}")')
     return "\n\n".join(parts) + "\n"
 
 
