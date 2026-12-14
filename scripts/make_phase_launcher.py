@@ -27,6 +27,7 @@ DEFAULT_PATHS = [
     "scripts/colab_round2_data.py",
     "scripts/colab_round3_data.py",
     "scripts/colab_round3_run_all.py",
+    "scripts/colab_r4_smoke_profile.py",
 ]
 
 

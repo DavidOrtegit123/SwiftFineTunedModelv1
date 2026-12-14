@@ -233,6 +233,22 @@ class FamilyResolutionTests(unittest.TestCase):
 
 
 class ParityArtifactTests(unittest.TestCase):
+    def test_verify_pins_passes_and_fails_closed_on_detector_mismatch(self):
+        if not (D.CP12 / "sha256.txt").is_file():
+            self.skipTest("checkpoint 12 evidence not present")
+        pins = D.verify_pins()
+        self.assertEqual(pins["checkpoint12_manifest_sha256"], D.CP12_MANIFEST_SHA256)
+        self.assertEqual(pins["checkpoint12_detector_pins_verified"], sorted(D.CP12_DETECTOR_PINS))
+        orig_sha = D.file_sha
+
+        def tampered(p: Path) -> str:
+            return "0" * 64 if p.name == "round4_detector_variants.py" else orig_sha(p)
+
+        with mock.patch.object(D, "file_sha", side_effect=tampered):
+            with self.assertRaises(SystemExit) as cm:
+                D.verify_pins()
+            self.assertIn("round4_detector_variants.py", str(cm.exception))
+
     def test_recorded_parity_passes_and_matches_spec(self):
         p = D.OUT_DIR / "parity.json"
         if not p.is_file():

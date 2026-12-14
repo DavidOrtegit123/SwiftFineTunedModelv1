@@ -36,6 +36,15 @@ HISTORICAL_VERSION = "r4s2-detector-v1 (checkpoint 10 round4_overlap_screen, aut
 CP10_MANIFEST_SHA256 = V.CP10_MANIFEST_SHA256
 CP12 = ROOT / "data/synth/round4/checkpoint12_detector_variants"
 CP12_MANIFEST_SHA256 = "9d2ea52b4ca3a868aa30d118b0f44d10cccbd0c30d444bf14ccc1beb26f04884"
+# Checkpoint 12 bundled unrelated regression-test fixes (e.g. DeepSeek mock fixtures in tests/test_round4_s2.py,
+# legitimately updated again in 0b76176) alongside the detector-variant artifacts. Pin the immutable checkpoint 12
+# manifest itself plus every detector code/test/evidence artifact it records, without freezing unrelated test files.
+CP12_DETECTOR_PINS = (
+    "data_gen/round4_detector_variants.py",
+    "tests/test_round4_detector_variants.py",
+    "data/synth/round4/checkpoint12_detector_variants/comparison.json",
+    "data/synth/round4/checkpoint12_detector_variants/run.log",
+)
 OVERLAP_SCREEN_SHA256 = "248b6fa8b781c662b4e6e84e8618b33adbfcc2274b64e74bc2ce783775d58411"
 OUT_DIR = ROOT / "data/synth/round4/checkpoint13_detector_v2"
 SPEC_PATH = OUT_DIR / "detector_spec.json"
@@ -52,18 +61,20 @@ def file_sha(p: Path) -> str:
 
 
 def verify_pins() -> dict[str, str]:
-    """Stop unless checkpoint 10, checkpoint 12 (which pins the variants module) and the screen are unchanged."""
+    """Stop unless checkpoint 10, checkpoint 12 detector/evidence artifacts and the screen are unchanged."""
     V.verify_checkpoint10()
     man = CP12 / "sha256.txt"
     if not man.is_file() or file_sha(man) != CP12_MANIFEST_SHA256:
         raise SystemExit("checkpoint 12 manifest missing or changed, stop")
-    for line in man.read_text().splitlines():
-        h, rel = line.split(maxsplit=1)
-        if file_sha(ROOT / rel) != h:
+    entries = dict(line.split(maxsplit=1)[::-1] for line in man.read_text().splitlines() if line.strip())
+    for rel in CP12_DETECTOR_PINS:
+        h = entries.get(rel)
+        if not h or file_sha(ROOT / rel) != h:
             raise SystemExit(f"checkpoint 12 pin mismatch: {rel}")
     if file_sha(Path(scr.__file__)) != OVERLAP_SCREEN_SHA256:
         raise SystemExit("round4_overlap_screen.py changed, stop")
     return {"checkpoint10_manifest_sha256": CP10_MANIFEST_SHA256, "checkpoint12_manifest_sha256": CP12_MANIFEST_SHA256,
+            "checkpoint12_detector_pins_verified": sorted(CP12_DETECTOR_PINS),
             "overlap_screen_sha256": OVERLAP_SCREEN_SHA256,
             "detector_variants_sha256": file_sha(Path(V.__file__))}
 
