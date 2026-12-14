@@ -1,0 +1,98 @@
+{
+  "Parsing, Stacks & Tree Boundaries": {
+    "ASCII string with a small explicit grammar and a defined invalid sentinel": [
+      "check whether a list of dotted section headings advances by legal outline steps",
+      "parse a slash separated series of bowling frames with two decimal rolls each and a maximum sum of ten",
+      "extract indices of uncancelled actions in a sequence of append and undo symbols",
+      "convert a single Morse digit group to its decimal digit or report an invalid group",
+      "locate the first empty segment in a colon delimited settings key with backslash escaping",
+      "read a single musical tempo mark with an optional dotted note and positive beats per minute",
+      "report the lengths of literal spans between paired asterisks in a miniature emphasis grammar",
+      "validate an unsigned amount with mandatory triple comma grouping above three digits and two fractional digits",
+      "count complete pairs of matching typed push and pop events before the first mismatch",
+      "parse a short resistor label using R as the decimal point into integer milliohms",
+      "decode concatenated two digit hexadecimal channel values separated by optional colons",
+      "return the count of nonempty words outside double quoted spans in an ASCII command",
+      "find the first forbidden adjacent transition in a three state traffic signal trace",
+      "recognize a weekly time slot consisting of weekday abbreviation slash and two digit hour",
+      "extract an optional numeric port from a hostname with at most one colon rejecting malformed input",
+      "return the position of the first unmatched closing parenthesis outside single quoted sections"
+    ],
+    "rooted tree via a parent array with root -1 and every other parent strictly earlier": [
+      "return the size of each level excluding all leaf nodes",
+      "list node indices whose grandparent is the root and whose parent has exactly two children",
+      "find the first level containing a node with more children than the root",
+      "count leaves sharing the same parent with at least one internal node",
+      "compute the sum of depths of nodes having an odd number of siblings",
+      "return the index of the youngest common ancestor exactly two edges above both specified nodes if any",
+      "list the depth of the shallowest leaf in each root child subtree",
+      "count nodes having more direct children than their own parent"
+    ]
+  },
+  "Boundary & Edge-Case Arrays/Strings": {
+    "array of at most 64 small integers each in -100 through 100": [
+      "report indices where a nonzero sign changes after ignoring an intervening run of zeros",
+      "return the first pair of consecutive runs whose lengths match but values differ",
+      "find positions where the reading equals the arithmetic mean of the two neighbors exactly",
+      "count distinct values occurring in exactly two separate maximal runs",
+      "return indices of strict local minima using circular neighbors only when three or more readings exist",
+      "find the shortest initial segment containing a positive and its negative",
+      "report the final surviving index after repeatedly discarding the smaller of the two endpoints",
+      "count pairs of consecutive disjoint blocks of three readings with equal sums",
+      "return the earliest pair of consecutive zero sum prefixes ending at least two positions apart",
+      "list the values encountered exactly once before the first zero in original order",
+      "compute lengths of gaps between successive occurrences of the global maximum",
+      "find the first index whose value occurs equally often to its left and right and at least once on each side",
+      "count adjacent pairs with distinct values and equal decimal digit sums of their magnitudes",
+      "list the starting indices of four consecutive readings with exactly one repeated pair and two singletons",
+      "find the longest consecutive streak whose absolute differences strictly decrease",
+      "return the nearest equal neighboring pair of values across the midpoint of the array by index distance"
+    ],
+    "short string of lowercase ASCII letters with an explicit domain": [
+      "report the first letter whose occurrences span both halves excluding any center character",
+      "return the lengths of vowel runs surrounded by consonants on both sides",
+      "list the letters with identical first and last occurrence parity in alphabetical order",
+      "count substring boundaries where both sides start and end with the same respective letter",
+      "find all indices whose removal leaves no identical adjacent letters",
+      "return starting positions of distinct letter trigrams in strictly descending alphabetic order",
+      "extract the shortest nonempty prefix whose final character has already occurred twice earlier",
+      "list the run lengths of consecutive characters belonging to the same half of the alphabet"
+    ]
+  },
+  "Graphs, Intervals & Scheduling Boundaries": {
+    "simple undirected graph of at most 12 numbered vertices with unique valid edges": [
+      "count length two walks whose endpoints differ and have consecutive vertex numbers",
+      "list vertices that occur in no triangle but have degree at least two",
+      "count edges joining vertices of opposite degree parity",
+      "find the lowest numbered vertex adjacent to every higher numbered vertex with at least one higher vertex",
+      "return the minimum edge count of a connected component containing at least two vertices",
+      "count vertices with more lower numbered neighbors than higher numbered neighbors",
+      "find the connected component with the smallest positive sum of vertex indices",
+      "return isolated edges as sorted lower endpoint indices"
+    ],
+    "array of at most 24 closed integer intervals with both endpoints in 0 through 99": [
+      "list integer points belonging to exactly two nonidentical intervals",
+      "count intervals intersecting their immediate predecessor at exactly one integer point",
+      "return the first index whose interval contains all previous intervals beginning with index one",
+      "compute the number of gaps of exactly one uncovered integer between covered regions"
+    ]
+  },
+  "Numeric, Bitwise & Combinatorial Boundaries": {
+    "unsigned 16-bit integer represented by UInt16": [
+      "count adjacent two bit groups equal to binary ten in fixed nonoverlapping pairs",
+      "return the index of the least significant nibble containing exactly two set bits",
+      "compute the parity bit of each four bit nibble and pack them into the low four bits",
+      "return the length of the longest run of identical bits starting at the least significant end",
+      "list zero bit positions whose immediate higher and lower neighbors are set",
+      "return the number of adjacent hexadecimal digit pairs that sum to fifteen including leading zeros",
+      "return the lowest bit index whose toggle makes the low and high bytes equal",
+      "compute the signed difference between the longest one run and longest zero run over all sixteen bits"
+    ],
+    "single nonnegative Int bounded by one million": [
+      "find the smallest decimal digit absent from both the number and its square",
+      "return the length of the longest suffix of digits divisible individually by three",
+      "count decimal places whose digit is smaller than every digit to its right excluding the final digit",
+      "compute the sum of prime factors appearing with odd multiplicity counting each prime once"
+    ]
+  }
+}

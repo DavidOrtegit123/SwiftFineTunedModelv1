@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-12",
+  "checkpoint9_manifest_sha256": "89637b0dcd4164147360f503d2179f4a1f1b6d8d13b64dbeeee53d1e061c938e",
+  "batch9_review_sha256": "1f50e123d065e96d138773d71bc364d82b451c4b8e2e6cdfa73829883ade1129",
+  "batch9_sft_sha256": "81bb7201a3e3f1fe4b8d669ea36d1c52d7df96f7c80b72ccc25d7e1b80fcf746",
+  "changes": [
+    {
+      "id": "r4_q2_001624",
+      "family_id": "fam_627a3254e7f9f466",
+      "source_sha256": "8a6b1f0431c3c40d0d97828a711833bedf80ce8965f0504da9464b7108955107",
+      "prior": "accept",
+      "decision": "quarantine",
+      "reason": "The task asks for the StampPolicy definition and default extension, then supplies both and explicitly forbids repeating them. The teacher follows the second instruction. Passing tests cannot disambiguate the required output.",
+      "prompt_evidence": [
+        "Define a protocol `StampPolicy`",
+        "provide a protocol extension default implementation",
+        "These declarations already exist. Use them but do not repeat them:"
+      ]
+    }
+  ],
+  "conservative": {
+    "families": 214,
+    "rows": 238,
+    "excluded_families": 161,
+    "quarantined_families": 35,
+    "eligible": {"algo_unit": 75, "context_unit": 51},
+    "deficits": {"algo_unit": 25, "context_unit": 49},
+    "track_minimum_met": false
+  },
+  "surviving_algo_families_sha256": "7f4925c57d3bfa8ced3ca42a80702c42f7076febd8920726422a332314e10509",
+  "surviving_context_families_sha256": "1e36593677f2d0fc1a7be32f3f80e0d49a41c7b13050f00dd930cbfeb57b3d2a",
+  "pending_training_only_review": {
+    "families": 85,
+    "members": 108,
+    "repair_links": 31,
+    "family_ids_sha256": "d3bf05bd20dc36e75f0b80a11dd7c34f4a8c161bfe8eff608178c8448c41354c",
+    "member_ids_sha256": "2cca72a67ed3a21a81afb7b1eee3faed9c43715ac6ce29be5e5643a5c7f2c374"
+  }
+}

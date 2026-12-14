@@ -1,0 +1,132 @@
+{
+  "date": "2026-12-13",
+  "checkpoint9_manifest_sha256": "89637b0dcd4164147360f503d2179f4a1f1b6d8d13b64dbeeee53d1e061c938e",
+  "batch9_decision_sha256": "b9bc5e872d50f0ce2774396b84c2098eb7f35dacf1378aa96c4efba9b550a940",
+  "training_audit_manifest_sha256": "5d10f74444454be4c4469d3f5e53d22563ea60876bfe3537c91b0a9fd379eb74",
+  "image": "swift@sha256:ba9cf5581a1e3995eea88826033863114e2dbca8c0e7f6af1988d7cbb3fdce40",
+  "flags": [
+    "-swift-version",
+    "5",
+    "-Onone"
+  ],
+  "changes": [
+    {
+      "id": "r4_b3_0019",
+      "family_id": "fam_b417ed3c1127ff7c",
+      "source_sha256": "cc8d79ee989176224343b155217ff748a5418267fcc3c79b48d82dc5b8daff44",
+      "prior": "retain_training_only",
+      "decision": "exclude",
+      "reason": "n + 1 overflows before allocation for Int.max. The exact minimum is 4."
+    },
+    {
+      "id": "r4_b2_0006",
+      "family_id": "fam_f31ae0ccd9dfb7ef",
+      "source_sha256": "8d7fa7da0fcef8a00276a6921d8437952ed45708be8e12a9f89543561c199bcb",
+      "prior": "retain_training_only",
+      "decision": "exclude",
+      "reason": "Canonically equivalent accented camel-case inputs produce distinct identifiers. Block both siblings."
+    }
+  ],
+  "review_probes": [
+    {
+      "id": "r4_b3_0019",
+      "family_id": "fam_b417ed3c1127ff7c",
+      "source_sha256": "cc8d79ee989176224343b155217ff748a5418267fcc3c79b48d82dc5b8daff44",
+      "probe": "print(minPerfectSquares(Int.max))",
+      "original_exit_codes": [
+        0,
+        0
+      ],
+      "probe_exit_codes": [
+        133,
+        133
+      ],
+      "observed_stdout": [
+        "",
+        ""
+      ]
+    },
+    {
+      "id": "r4_b2_0006",
+      "family_id": "fam_f31ae0ccd9dfb7ef",
+      "source_sha256": "8d7fa7da0fcef8a00276a6921d8437952ed45708be8e12a9f89543561c199bcb",
+      "probe": "let norm = UnicodeIdentifierNormalizer(); print(norm.normalize(\"\\u{e9}A\"), norm.normalize(\"e\\u{301}A\"))",
+      "original_exit_codes": [
+        0,
+        0
+      ],
+      "probe_exit_codes": [
+        0,
+        0
+      ],
+      "observed_stdout": [
+        "e_a ea",
+        "e_a ea"
+      ]
+    },
+    {
+      "id": "r4_b2_0073",
+      "family_id": "fam_f31ae0ccd9dfb7ef",
+      "source_sha256": "959df3e98bc801443b4c8ad996790ddb341d3f1c6882191c8074bd0f807d038f",
+      "probe": "print(try! UnicodeIdentifierNormalizer().tokens(from: \"XMLParser2HTTP\"))",
+      "original_exit_codes": [
+        0,
+        0
+      ],
+      "probe_exit_codes": [
+        0,
+        0
+      ],
+      "observed_stdout": [
+        "[\"xml\", \"parser2\", \"http\"]",
+        "[\"xml\", \"parser2\", \"http\"]"
+      ]
+    },
+    {
+      "id": "r4_q2_000018",
+      "family_id": "fam_36467be61fb381e8",
+      "source_sha256": "76b74dd860bed8d546c0d0ed9b770ad2760377fb753b83702d737435723305bb",
+      "probe": "let out = ByteOrderMarkSanitizer().sanitize(\"\\u{FEFF}\\u{FEFF}A\\u{200D}B\\u{FEFF}\"); print(out.removedBOMs, out.removedZWJs, out.sanitized == \"AB\\u{FEFF}\")",
+      "original_exit_codes": [
+        0,
+        0
+      ],
+      "probe_exit_codes": [
+        0,
+        0
+      ],
+      "observed_stdout": [
+        "2 1 true",
+        "2 1 true"
+      ]
+    }
+  ],
+  "conservative": {
+    "families": 130,
+    "rows": 131,
+    "excluded_families": 235,
+    "quarantined_families": 45,
+    "eligible": {
+      "algo_unit": 75,
+      "context_unit": 51
+    },
+    "deficits": {
+      "algo_unit": 25,
+      "context_unit": 49
+    },
+    "track_minimum_met": false
+  },
+  "filtered_counts": {
+    "sft": 131,
+    "rl": 131,
+    "repairs": 0
+  },
+  "training_only_ids": [
+    "r4_q2_000018",
+    "r4_q2_000701",
+    "r4_q2_000709",
+    "r4_q2_000751"
+  ],
+  "surviving_algo_families_sha256": "7f4925c57d3bfa8ced3ca42a80702c42f7076febd8920726422a332314e10509",
+  "surviving_context_families_sha256": "1e36593677f2d0fc1a7be32f3f80e0d49a41c7b13050f00dd930cbfeb57b3d2a"
+}

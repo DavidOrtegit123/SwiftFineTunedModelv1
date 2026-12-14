@@ -232,6 +232,7 @@ def cluster_candidate_families(
     records: list[dict[str, Any]],
     *,
     dedup_index_kwargs: dict[str, Any] | None = None,
+    strict_lineage: bool = False,
 ) -> list[dict[str, Any]]:
     """Cluster records into permutation-invariant canonical families.
 
@@ -239,9 +240,24 @@ def cluster_candidate_families(
     suffix-normalized `id`) OR by content collision in `CorpusDedupIndex` (exact hashes,
     prompt/code n-grams, prompt Jaccard/containment, code 5-gram containment, or
     non-generic declaration header collision).
+
+    When `strict_lineage=True`, fails closed if any record is missing explicit
+    `root_id`/`family_id` or explicit boolean `independently_verified`/`repaired`/`train_only`.
     """
     if not records:
         return []
+
+    if strict_lineage:
+        for idx_r, r in enumerate(records):
+            rid = str(r.get("id") or r.get("seed_id") or f"row_{idx_r}")
+            for req_key in ("root_id", "family_id"):
+                if not isinstance(r.get(req_key), str) or not str(r.get(req_key)).strip():
+                    raise SplitManifestError(f"Record '{rid}' missing required lineage key '{req_key}'.")
+            for req_flag in ("independently_verified", "repaired", "train_only"):
+                if not isinstance(r.get(req_flag), bool):
+                    raise SplitManifestError(
+                        f"Record '{rid}' missing or non-boolean verification flag '{req_flag}': {r.get(req_flag)!r}"
+                    )
 
     idx = CorpusDedupIndex(**(dedup_index_kwargs or {}))
     fps: list[RecordFingerprint] = []

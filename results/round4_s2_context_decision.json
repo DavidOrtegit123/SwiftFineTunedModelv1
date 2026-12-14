@@ -1,0 +1,195 @@
+{
+  "date": "2026-12-12",
+  "context_audit_manifest_sha256": "220189c324c0e93c36b3d0f8daed0a2e8c25dfa6ca939d40e5d6c48be3e7eeee",
+  "context_audit_decisions_sha256": "15d636620e4143dcd9bd91673129fd95d51548b2941635e3f7113e7eab0a4ce3",
+  "numeric_decision_sha256": "df2a8aae1434cb697f474c33eaa730533ca075a351c2e06a0b76dda42a6dc94f",
+  "overrides": [
+    {
+      "id": "r4_b1_0024",
+      "family_id": "fam_7f0d8b46ca8f77a1",
+      "source_sha256": "b825b6a3db74f5789a64f2cc81383bf05593ed1819aa7cd91e1ca6688dd7c343",
+      "proposed": "quarantine",
+      "decision": "exclude",
+      "reason": "BillingGate specifies getters. The tests require init(quotas:allowedEvents:tenantTiers:) in that order without a supplied initializer."
+    },
+    {
+      "id": "r4_q2_000067",
+      "family_id": "fam_6f39c2eb42d1eef2",
+      "source_sha256": "de89f37699dc7f1c4d267b2883784a2d860bc4288d4d1e0c8cfbcee03814b4c7",
+      "proposed": "exclude",
+      "decision": "quarantine",
+      "reason": "The rank convention is unspecified. The upper median is plausible, as is the lower median. A specific wrong result is unproven."
+    },
+    {
+      "id": "r4_q2_000127",
+      "family_id": "fam_b061b277cc0dfcba",
+      "source_sha256": "aa613d64b8e047c0e71f0119100bfb5bed05d962fecdf3e56a4663d2f2d3e117",
+      "proposed": "quarantine",
+      "decision": "exclude",
+      "reason": "The prompt requires a throwing failable initializer. The teacher has a nonfailable throwing initializer and the tests access mutable directly after try! without unwrapping an optional."
+    },
+    {
+      "id": "r4_q2_000549",
+      "family_id": "fam_07f73f0c462c5d89",
+      "source_sha256": "f227f398017c6c58c301c47c7584b13481d620dd6f2442deae8c25b00055a4b3",
+      "proposed": "quarantine",
+      "decision": "exclude",
+      "reason": "The tests require NestedCommentParser(maxDepth:). CommentParsing supplies a getter only and the prompt specifies no constructor."
+    },
+    {
+      "id": "r4_q2_000816",
+      "family_id": "fam_a9e55d0e6f264796",
+      "source_sha256": "bbabb40c8d3bbf0c7c20023a87c9424649df7b86c55f06e64bc1da7e377bd71a",
+      "proposed": "quarantine",
+      "decision": "exclude",
+      "reason": "The prompt requires PluralSelector itself to conform to PluralProviding. Only Provider is constrained and the teacher omits the required forms(for:) method and conformance."
+    }
+  ],
+  "additions": [
+    {
+      "id": "r4_b2_0121",
+      "family_id": "fam_88a6e68b7afb8379",
+      "source_sha256": "f09f3234ab757c6b9f8130e12a61f3b98473345393c71a6ddbc34a63218069a3",
+      "proposed": "screened_out",
+      "decision": "quarantine",
+      "reason": "The construction and capacity clamp are described, but the tests require the exact capacity: label absent from PermitLimiting."
+    },
+    {
+      "id": "r4_q2_000227",
+      "family_id": "fam_848fd8d801ff9f63",
+      "source_sha256": "e99bd7ace777cf00194ef97f39428283b131173af18d93901744a24eca5f07c0",
+      "proposed": "screened_out",
+      "decision": "exclude",
+      "reason": "The suite requires ConcurrentLeaseTable(clock:). The prompt describes clock injection without specifying a constructor or the label."
+    },
+    {
+      "id": "r4_q2_000289",
+      "family_id": "fam_03d2703ba62409fc",
+      "source_sha256": "3ff4a443d31729db42583741cb2fb4092dac91256d886ff3c57722c5b1259623",
+      "proposed": "screened_out",
+      "decision": "exclude",
+      "reason": "The requested declaration includes the entire teacher implementation of AuditLog, including the initializer and append body."
+    },
+    {
+      "id": "r4_q2_000474",
+      "family_id": "fam_0c249cc7ae94a5e7",
+      "source_sha256": "7251779d630296ebf1b65bdd592cb1df555988f2503a579f7e3f65a6790e67ee",
+      "proposed": "control",
+      "decision": "exclude",
+      "reason": "The nonempty index probe passes. No element matches on an empty slice, yet the suite rejects nil and requires SearchError.emptySlice without a stated exception."
+    },
+    {
+      "id": "r4_q2_000922",
+      "family_id": "fam_839798fff51b30f5",
+      "source_sha256": "735dd0038156a80d53e56523f7659e3ccfff7325d995af1f4f10c8434dbeaa12",
+      "proposed": "screened_out",
+      "decision": "quarantine",
+      "reason": "The prose describes nil for nonnumeric elements while conditional conformance makes cross unavailable. Also check cancellation with a representable zero cross product."
+    },
+    {
+      "id": "r4_q2_000984",
+      "family_id": "fam_b766a3037e72bb9d",
+      "source_sha256": "d4e68f89f9d44cd9134a04fdd7ef51f499dc2cead2b79d03459acce844614223",
+      "proposed": "screened_out",
+      "decision": "quarantine",
+      "reason": "The bound is named, but the suite also requires a throwing initializer with invalidLimit for zero. The prose only specifies a bound of at least one and wordTooLong."
+    },
+    {
+      "id": "r4_q2_000985",
+      "family_id": "fam_1fcc272f47148f63",
+      "source_sha256": "b6589376e46b6e66a429ff047537dd6f35c36e5263ba5e8ce5e5e11c5b54b082",
+      "proposed": "screened_out",
+      "decision": "exclude",
+      "reason": "The tests require ResourceComposer(separator:). ResourceComposable supplies a getter and the prompt specifies no constructor."
+    },
+    {
+      "id": "r4_q2_000990",
+      "family_id": "fam_f7a5ac9e76ccad40",
+      "source_sha256": "81da3fe3b12c6e8b2ac5663c18cfd0963e0a73ed6f3bfb96922540ceab68cd7c",
+      "proposed": "screened_out",
+      "decision": "quarantine",
+      "reason": "The default maxPoints is stated but PolylineBuilding does not prescribe construction. The tests require both no-argument and maxPoints: calls."
+    },
+    {
+      "id": "r4_q2_001094",
+      "family_id": "fam_1f201aa754876d8b",
+      "source_sha256": "6319526bbcca4f144e9acedfb9e817dacca651b072d5b7ff20ae2440b335ade5",
+      "proposed": "screened_out",
+      "decision": "exclude",
+      "reason": "The tests require FirstMatchBadgeEngine(conditions:). BadgeEngine supplies a getter and the prompt specifies no constructor."
+    }
+  ],
+  "decisions": {
+    "exclude": [
+      "r4_b1_0024",
+      "r4_b1_0127",
+      "r4_b2_0003",
+      "r4_b2_0013",
+      "r4_b2_0023",
+      "r4_b2_0031",
+      "r4_b2_0034",
+      "r4_b2_0089",
+      "r4_b2_0107",
+      "r4_q2_000127",
+      "r4_q2_000176",
+      "r4_q2_000203",
+      "r4_q2_000227",
+      "r4_q2_000232",
+      "r4_q2_000262",
+      "r4_q2_000283",
+      "r4_q2_000287",
+      "r4_q2_000289",
+      "r4_q2_000311",
+      "r4_q2_000347",
+      "r4_q2_000474",
+      "r4_q2_000541",
+      "r4_q2_000547",
+      "r4_q2_000549",
+      "r4_q2_000557",
+      "r4_q2_000570",
+      "r4_q2_000603",
+      "r4_q2_000613",
+      "r4_q2_000624",
+      "r4_q2_000641",
+      "r4_q2_000644",
+      "r4_q2_000662",
+      "r4_q2_000681",
+      "r4_q2_000716",
+      "r4_q2_000773",
+      "r4_q2_000816",
+      "r4_q2_000842",
+      "r4_q2_000851",
+      "r4_q2_000859",
+      "r4_q2_000884",
+      "r4_q2_000896",
+      "r4_q2_000936",
+      "r4_q2_000977",
+      "r4_q2_000982",
+      "r4_q2_000985",
+      "r4_q2_001003",
+      "r4_q2_001039",
+      "r4_q2_001094",
+      "r4_q2_001099",
+      "r4_q2_001107",
+      "r4_q2_001130",
+      "r4_q2_001146",
+      "r4_q2_001190",
+      "r4_q2_001198"
+    ],
+    "quarantine": [
+      "r4_b2_0044",
+      "r4_b2_0121",
+      "r4_b2_0123",
+      "r4_q2_000049",
+      "r4_q2_000067",
+      "r4_q2_000530",
+      "r4_q2_000631",
+      "r4_q2_000713",
+      "r4_q2_000738",
+      "r4_q2_000922",
+      "r4_q2_000984",
+      "r4_q2_000990",
+      "r4_q2_001019"
+    ]
+  }
+}

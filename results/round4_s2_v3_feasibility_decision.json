@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-13",
+  "training_supply_decision_sha256": "06c42904d8b58850b67faef065f498d7e139112bf80567614dd27dd88c170298",
+  "v3_feasibility_manifest_sha256": "1f1785b821ae3808cd31b605f75faf5d486c2251e33c52153db3bbc9b2ad72af",
+  "changes": [
+    {
+      "id": "r4_q2_000772",
+      "family_id": "fam_5b74f0bbf50829de",
+      "source_sha256": "6f27dac408740bdcd64049e95c3f93dcdd61e10fcf3ecf4460705a8db07949ad",
+      "rl_sha256": "f63de8563916bce03c7a9a89e3c5140268f1f5820fd50825e4a99e5e98e49571",
+      "prior": "eligible_for_holdout",
+      "decision": "exclude",
+      "reason": "Same stack output permutation objective as both pinned v3 tasks. Exclude both whole families across all uses.",
+      "v3_family_id": "fam_38902d93aa99fc2b",
+      "v3_joined_matches": {
+        "r3_algo_0064": "code_ngram_overlap:11",
+        "r3_algo_0350": "code_ngram_overlap:11"
+      }
+    }
+  ],
+  "conservative": {
+    "families": 129,
+    "rows": 130,
+    "excluded_families": 236,
+    "quarantined_families": 45,
+    "eligible": {"algo_unit": 74, "context_unit": 51},
+    "deficits": {"algo_unit": 26, "context_unit": 49},
+    "track_minimum_met": false
+  },
+  "filtered_counts": {"sft": 130, "rl": 130, "repairs": 0},
+  "training_only_ids": ["r4_q2_000018", "r4_q2_000701", "r4_q2_000709", "r4_q2_000751"],
+  "surviving_algo_families_sha256": "8d89998eb4c6e5eb659b81a30f42477abec2e17684010571d1718caf7f186222",
+  "surviving_context_families_sha256": "1e36593677f2d0fc1a7be32f3f80e0d49a41c7b13050f00dd930cbfeb57b3d2a",
+  "full_v3_clearance": false,
+  "assignment_authorized": false,
+  "new_spend_usd": 0
+}

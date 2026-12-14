@@ -1,0 +1,57 @@
+{
+  "checkpoint_sha256": "6825763ef94cce93e1056484efe7ccb22920fdda790336b371c5a7912e738c32",
+  "quality_flags_sha256": "093f1a073d21eca28e76e5a8613b8c13c4ee37b5e2c09f813a5541fb7d37d3c3",
+  "verified_files": 24,
+  "pairs": 387,
+  "repairs": 31,
+  "input_families": 359,
+  "eligible_members_screened": 217,
+  "public_and_v3_hits": 0,
+  "prior_exclusions": {
+    "families": 354,
+    "rows": 382,
+    "excluded_families": 5,
+    "quarantined_families": 0,
+    "eligible": {
+      "algo_unit": 100,
+      "context_unit": 111
+    },
+    "deficits": {
+      "algo_unit": 0,
+      "context_unit": 0
+    },
+    "track_minimum_met": true
+  },
+  "confirmed_exclusions": {
+    "families": 348,
+    "rows": 376,
+    "excluded_families": 11,
+    "quarantined_families": 0,
+    "eligible": {
+      "algo_unit": 94,
+      "context_unit": 111
+    },
+    "deficits": {
+      "algo_unit": 6,
+      "context_unit": 0
+    },
+    "track_minimum_met": false
+  },
+  "after_quarantine": {
+    "families": 340,
+    "rows": 368,
+    "excluded_families": 11,
+    "quarantined_families": 8,
+    "eligible": {
+      "algo_unit": 93,
+      "context_unit": 104
+    },
+    "deficits": {
+      "algo_unit": 7,
+      "context_unit": 0
+    },
+    "track_minimum_met": false
+  },
+  "assignments_written": 0,
+  "sealed_locked": true
+}

@@ -1,0 +1,516 @@
+{
+  "schema_version": "round4.batch9_catalog.v1",
+  "description": "Round 4 §2 Batch 9 context-only catalog: 60 fresh small deterministic interfaces in 5 waves of 12 (2 Generics, 2 Protocols, 2 Unicode, 2 Collections, 1 Optionals, 1 Foundation, 1 Multi-Type, 1 Deterministic Concurrency per wave) after the unchanged 1,620-row prefix.",
+  "waves": [
+    {
+      "wave": 1,
+      "track": "context_unit",
+      "operations": [
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic fixed-size ring register",
+          "operation": "implement a small generic struct DialBuffer<Element: Equatable> storing up to capacity elements in insertion order, exposing mutating push(_:) (throwing .full if at capacity and .duplicate if already present, checking full before duplicate), popOldest() -> Element?, and count",
+          "output_kind": "generic value-semantic buffer with explicit error order and rollback",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic keyed tally map",
+          "operation": "implement a small generic struct BadgeTally<Key: Hashable & Comparable> with failable init?(maxKeys: Int) returning nil when maxKeys < 1, mutating increment(_ key: Key, by delta: Int) throws (validating delta >= 1 before capacity), and leader() -> Key? breaking ties by smallest key",
+          "output_kind": "generic tally struct with failable init and deterministic tie-breaking",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with associated Weight type",
+          "operation": "define protocol ParcelItem with associatedtype Weight: Comparable & AdditiveArithmetic and var weight: Weight { get }, plus generic function prefixWithinWeight<T: ParcelItem>(_ items: [T], limit: T.Weight) -> [T] taking a leading prefix in input order and stopping at the first item whose non-negative weight would make the cumulative sum exceed limit (all weights and limit in 0...1_000_000)",
+          "output_kind": "protocol with associated type and deterministic greedy selector",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with default extension override",
+          "operation": "define protocol StampPolicy with func label(for code: Int) -> String and default extension returning \"S-\\(code)\", plus struct PriorityStamp conforming to StampPolicy that prefixes \"P-\" for codes >= 100 and falls back to \"S-\" otherwise, exposing batchLabels(_ codes: [Int]) -> [String]",
+          "output_kind": "protocol default implementation and concrete conforming type",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "extended grapheme cluster string with mask",
+          "operation": "implement struct ClusterMasker with func maskMiddle(_ text: String, keepLeading: Int, keepTrailing: Int, mask: Character) throws -> String throwing .negativeKeepCount if keepLeading < 0 || keepTrailing < 0, returning text unchanged if keepLeading + keepTrailing >= text.count, and otherwise replacing interior extended grapheme clusters with mask without splitting emoji or combining marks",
+          "output_kind": "Unicode-safe grapheme interior masker with typed error",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "colon-delimited ASCII header line",
+          "operation": "implement struct TagPairParser with func parse(_ line: String) throws -> (key: String, value: String) splitting on the first colon only, preserving all whitespace verbatim in value, throwing .missingColon if absent and .emptyKey if the substring before the first colon is empty",
+          "output_kind": "strict single-delimiter parser preserving whitespace verbatim",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ArraySlice with non-zero startIndex",
+          "operation": "implement struct SliceWindow with func firstMatchIndex(in slice: ArraySlice<Int>, where predicate: (Int) -> Bool) -> Int? returning the zero-based offset relative to slice.startIndex of the first matching element, and func sumBounds(in slice: ArraySlice<Int>) -> Int? returning nil when empty else slice.first! + slice.last! (elements bounded in -1_000_000...1_000_000)",
+          "output_kind": "ArraySlice index-safe helper avoiding zero-index assumptions",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ordered array of Int pairs",
+          "operation": "implement struct PartitionHelper with func splitStable<T>(_ items: [T], by predicate: (T) -> Bool) -> (matched: [T], unmatched: [T]) preserving original relative order in both arrays, plus func countTransitions(_ values: [Int], where predicate: (Int) -> Bool) -> Int counting adjacent predicate-value flips",
+          "output_kind": "stable closure-based collection partitioner and transition counter",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "value-semantic bounded integer counter",
+          "operation": "implement struct StepDial with let lower: Int, let upper: Int, private(set) var current: Int, failable init?(lower: Int, upper: Int, initial: Int) requiring lower <= initial && initial <= upper, and mutating step(by delta: Int) throws returning new value or rolling back on .outOfRange without integer overflow",
+          "output_kind": "value-semantic counter with failable init and overflow-safe throws",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Foundation & Codable Interop",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "JSON Data payload for Codable struct",
+          "operation": "implement Codable Equatable struct TicketStub (id: Int, seat: String, checkedIn: Bool) with custom CodingKeys mapping seat to \"seat_code\" and checkedIn to \"checked_in\", plus func decodeTicket(from json: String) throws -> TicketStub validating id > 0 and !seat.isEmpty after JSON decoding",
+          "output_kind": "Codable struct with snake_case CodingKeys and post-decode validation",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Multi-Type Domain Contexts",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "struct LedgerEntry and struct MiniVault",
+          "operation": "implement value types EntryKind enum (.credit, .debit), VaultLine(id: Int, kind: EntryKind, amount: Int), and struct MiniVault with mutating record(_ line: VaultLine) throws checking amount in 1...1_000_000 before duplicate id before insufficient funds on debit, exposing balance and count",
+          "output_kind": "two-type domain ledger with strict validation order and rollback",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Deterministic Concurrency & Synchronization",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "NSLock-guarded serial sequence dispenser",
+          "operation": "implement final class SerialDispenser guarded by NSLock with init(start: Int, limit: Int), func next() -> Int? returning current value and incrementing while <= limit else nil, and func snapshot() -> (nextValue: Int, issued: Int) verified under concurrent DispatchQueue.concurrentPerform",
+          "output_kind": "thread-safe NSLock dispenser with deterministic concurrent sum invariant",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "track": "context_unit",
+      "operations": [
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic two-slot swap box",
+          "operation": "implement struct PairShelf<Item: Equatable> storing left: Item? and right: Item? with mutating place(_ item: Item) throws (filling left then right, throwing .shelfFull if both occupied), mutating swapSlots() (swapping even if one or both nil), and var occupiedCount: Int",
+          "output_kind": "minimal generic two-slot value container with deterministic placement",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic comparable clamp range",
+          "operation": "implement struct BoundedBracket<Bound: Comparable> with failable init?(min: Bound, max: Bound) returning nil when min > max, func clamp(_ value: Bound) -> Bound, and func overlaps(_ other: BoundedBracket<Bound>) -> Bool using closed-endpoint intersection",
+          "output_kind": "generic comparable span with failable init and overlap check",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with associated Key and Value",
+          "operation": "define protocol LookupStore with associatedtype Key: Hashable and associatedtype Value, func value(for key: Key) -> Value?, and mutating func store(_ value: Value, for key: Key), plus struct BoundedMap<Key: Hashable, Value> conforming with maxEntries >= 1 throwing nothing and ignoring inserts of new keys when full while allowing overwrites of existing keys",
+          "output_kind": "protocol conformance with overwrite-vs-capacity semantics",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with static factory requirement",
+          "operation": "define protocol ZeroInitializable with static var zero: Self { get } and func combined(with other: Self) -> Self, plus generic function foldOrZero<T: ZeroInitializable>(_ items: [T]) -> T returning T.zero for empty arrays and folding left-to-right otherwise, with concrete struct IntPair(first: Int, second: Int) using coordinates in -1_000_000...1_000_000",
+          "output_kind": "protocol static requirement and generic fold helper",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "UTF-8 String with combining diacritics",
+          "operation": "implement struct ScalarMetrics with func counts(for text: String) -> (graphemes: Int, scalars: Int, utf8Bytes: Int) and func prefixByUTF8Limit(_ text: String, maxBytes: Int) -> String returning the longest grapheme-cluster prefix whose UTF-8 byte length is <= maxBytes (empty string if maxBytes <= 0)",
+          "output_kind": "grapheme-respecting UTF-8 byte prefix truncator",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "bracketed key-value token string",
+          "operation": "implement struct SemVerLiteParser with func parse(_ text: String) throws -> (major: Int, minor: Int, patch: Int) accepting strictly three ASCII decimal components in 0...999_999 separated by '.' with no whitespace, no '+'/'-' signs, and no leading zeros except single '0'",
+          "output_kind": "strict three-part version parser with typed errors",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ArraySlice of Strings",
+          "operation": "implement struct SliceDedup with func uniqueAdjacent<T: Equatable>(in slice: ArraySlice<T>) -> [T] collapsing consecutive equal elements without assuming startIndex == 0, and func dropEdgeMatches<T: Equatable>(in slice: ArraySlice<T>, matching target: T) -> ArraySlice<T> trimming matching elements from both ends",
+          "output_kind": "ArraySlice-safe deduplication and edge-trimming helpers",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "generic array and transform closure",
+          "operation": "implement struct GroupReducer with func sumByKey<T, K: Hashable>(_ items: [T], key: (T) -> K, value: (T) -> Int) -> [K: Int] accumulating bounded integer sums (values in -1_000_000...1_000_000) per key and func firstByKey<T, K: Hashable>(_ items: [T], key: (T) -> K) -> [K: T] keeping the earliest element per key",
+          "output_kind": "closure-driven dictionary aggregation helpers",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "optional chain configuration struct",
+          "operation": "implement struct QuotaConfig(softLimit: Int?, hardLimit: Int?) with func effectiveLimit(default defaultLimit: Int) throws -> Int checking defaultLimit >= 1, then both non-nil limits >= 1, then softLimit <= hardLimit when both present, returning softLimit ?? hardLimit ?? defaultLimit",
+          "output_kind": "optional precedence resolver with explicit error ordering",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Foundation & Codable Interop",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "JSON array with optional default fields",
+          "operation": "implement Codable Equatable struct FeatureFlag(name: String, enabled: Bool, rolloutPercent: Int) where custom init(from:) defaults missing enabled to false and missing rolloutPercent to 0 while throwing DecodingError.dataCorrupted if name is empty or rolloutPercent is outside 0...100",
+          "output_kind": "Codable struct with custom init(from:) defaults and range validation",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Multi-Type Domain Contexts",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "struct SeatHold and struct CabinMap",
+          "operation": "implement value types SeatStatus enum (.open, .held(String)), and struct CabinMap initialized with totalSeats: Int (clamped to 0...1_000), exposing mutating hold(seat: Int, by guest: String) throws (checking seat in 0..<totalSeats before !guest.isEmpty before already-held) and func status(of seat: Int) -> SeatStatus?",
+          "output_kind": "small seat reservation struct with explicit error precedence",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Deterministic Concurrency & Synchronization",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "NSLock-guarded bounded key-value cache",
+          "operation": "implement final class SyncCounterMap guarded by NSLock exposing func add(_ delta: Int, for key: String) -> Int (adding delta and returning new total), func value(for key: String) -> Int (default 0), and func totalSum() -> Int verified under concurrent DispatchQueue.concurrentPerform increments",
+          "output_kind": "thread-safe NSLock counter map with exact concurrent total invariant",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "track": "context_unit",
+      "operations": [
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic bounded undo register",
+          "operation": "implement struct UndoSlot<Value: Equatable> with failable init?(initial: Value, maxHistory: Int) returning nil when maxHistory < 1, mutating set(_ newValue: Value) -> Bool (no-op returning false if newValue == current, else pushing old current and evicting oldest entry if at maxHistory), mutating undo() -> Bool, var current: Value, and var historyCount: Int",
+          "output_kind": "generic value-semantic bounded undo container",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic ordered unique set",
+          "operation": "implement struct InsertionSet<Element: Hashable> preserving first-insertion order with mutating insert(_ element: Element) -> Bool (returning true only if newly added), mutating remove(_ element: Element) -> Bool, var elements: [Element], and var count: Int",
+          "output_kind": "generic order-preserving set with value semantics",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with mutating requirement and where clause",
+          "operation": "define protocol Drainable with associatedtype Element and mutating func drainNext() -> Element?, plus a protocol extension func drainUpTo(_ limit: Int) -> [Element] returning empty for limit <= 0 and draining up to limit items in order, conformed by struct ArrayDrainer<Element>",
+          "output_kind": "mutating protocol requirement with default extension method",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol composition with Rankable and Titled",
+          "operation": "define protocol Rankable with var score: Int { get } and protocol Titled with var title: String { get }, plus generic function topCandidate<T: Rankable & Titled>(_ items: [T]) -> T? selecting highest score and breaking ties by lexicographically smallest title",
+          "output_kind": "protocol composition function with deterministic tie-breaking",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "Substring with non-zero startIndex",
+          "operation": "implement struct SubstringScanner with func splitAtFirst(_ sub: Substring, delimiter: Character) -> (left: Substring, right: Substring)? returning nil when delimiter is absent and otherwise slices strictly before and strictly after the first matching grapheme cluster",
+          "output_kind": "Substring-safe grapheme delimiter splitter",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "escaped CSV field string",
+          "operation": "implement struct QuotedFieldParser with func unquote(_ field: String) throws -> String accepting either a plain string containing no double quotes (returned verbatim) or a string starting and ending with '\"' where internal \"\" unescapes to '\"' and any lone internal '\"' throws .malformedQuotes",
+          "output_kind": "strict RFC-style single-field CSV unquoter",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "array with chunk size Int",
+          "operation": "implement struct ChunkMapper with func chunkedMap<T, U>(_ items: [T], size: Int, transform: (ArraySlice<T>) -> U) throws -> [U] throwing .invalidChunkSize when size <= 0 and applying transform to each contiguous non-empty ArraySlice of up to size elements",
+          "output_kind": "throwing chunked ArraySlice transformer",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "two parallel arrays and combiner closure",
+          "operation": "implement struct ZipCombiner with func zipExact<A, B, C>(_ lhs: [A], _ rhs: [B], combine: (A, B) -> C) throws -> [C] throwing .lengthMismatch when lhs.count != rhs.count and returning empty array when both are empty",
+          "output_kind": "strict equal-length generic zip combiner",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "typed Result-returning validator struct",
+          "operation": "implement enum PinError: Error, Equatable (.tooShort, .nonDigit, .allSameDigit) and struct PinChecker with func validate(_ pin: String) -> Result<String, PinError> checking exact length == 4 first, then all ASCII '0'...'9' digits, then not all four characters identical, returning .success(pin)",
+          "output_kind": "Result-returning PIN validator with strict error precedence",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Foundation & Codable Interop",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "tagged union enum with Codable",
+          "operation": "implement enum MetricPayload: Codable, Equatable with cases .count(Int) and .label(String) encoded as JSON objects {\"type\":\"count\",\"value\":n} or {\"type\":\"label\",\"value\":s}, throwing DecodingError.dataCorrupted on unknown type strings or mismatched value types",
+          "output_kind": "custom tagged-enum Codable round-trip codec",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Multi-Type Domain Contexts",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "struct MenuItem and struct OrderTab",
+          "operation": "implement struct MenuItem(sku: String, unitCents: Int) and struct OrderTab with mutating add(item: MenuItem, quantity: Int) throws (validating !item.sku.isEmpty, then unitCents in 0...1_000_000, then quantity in 1...1_000, then matching unitCents if sku already on tab), exposing totalCents and quantity(for sku: String) -> Int",
+          "output_kind": "two-type order tab with price-conflict check and rollback",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Deterministic Concurrency & Synchronization",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "serial DispatchQueue state box",
+          "operation": "implement final class SerialLogBox backed by a private serial DispatchQueue exposing func append(_ entry: String) (ignoring empty strings if rejectEmpty is true else keeping them), func count() -> Int, and func snapshot() -> [String], verified with DispatchQueue.concurrentPerform for exact count and membership",
+          "output_kind": "serial-queue synchronized log box with deterministic concurrent count",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "track": "context_unit",
+      "operations": [
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic fixed-capacity priority pair",
+          "operation": "implement struct TopTwo<Element: Comparable> tracking the largest and second-largest elements inserted via mutating observe(_ value: Element) (retaining duplicates if the maximum occurs twice), exposing first: Element?, second: Element?, and observedCount: Int",
+          "output_kind": "generic value-semantic top-two tracker handling duplicates",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic ordered toggle checklist",
+          "operation": "implement struct ToggleChecklist<Item: Hashable> with init(items: [Item]) deduplicating in first-seen order (all initially unchecked), mutating toggle(_ item: Item) throws -> Bool (throwing .unknownItem if absent, else flipping and returning new state), func isChecked(_ item: Item) -> Bool?, and var uncheckedItems: [Item] in original order",
+          "output_kind": "generic value-semantic toggle checklist with ordered lookup",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with constrained extension on Equatable",
+          "operation": "define protocol RulePredicate with associatedtype Input and func matches(_ input: Input) -> Bool, plus an extension func countMatches(in items: [Input]) -> Int, and concrete struct RangeRule(low: Int, high: Int) matching low <= x && x <= high (always false if low > high)",
+          "output_kind": "protocol with associated Input type and default counting extension",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with throwing encode method",
+          "operation": "define protocol TokenFormatter with func format(_ value: Int) throws -> String, plus generic function formatAll<F: TokenFormatter>(_ values: [Int], using formatter: F) throws -> [String] stopping at the first error, and concrete struct BoundedHexFormatter(maxValue: Int) throwing .outOfBounds for value < 0 or value > maxValue",
+          "output_kind": "throwing protocol requirement with fail-fast generic batch helper",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "Unicode string with multi-scalar clusters",
+          "operation": "implement struct ClusterIndexMap with func positions(of target: Character, in text: String) -> [Int] returning zero-based grapheme-cluster indices where each Character equals target, and func replaceAt(index: Int, in text: String, with replacement: Character) -> String? returning nil when index is out of 0..<text.count",
+          "output_kind": "grapheme-cluster index search and single-cluster replacement",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ASCII query parameter string",
+          "operation": "implement struct QueryParamParser with func parse(_ query: String) throws -> [(key: String, value: String)] splitting on '&' (returning empty array for empty string), requiring each non-empty segment to contain '=', forbidding empty segments or empty keys, and preserving '=' in values and all whitespace verbatim",
+          "output_kind": "strict ordered query-string parser with typed errors",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ArraySlice with sliding window size",
+          "operation": "implement struct WindowTotals with func slidingSums(in slice: ArraySlice<Int>, windowSize: Int) throws -> [Int] throwing .invalidWindowSize if windowSize < 1, returning empty if windowSize > slice.count, and handling non-zero slice.startIndex cleanly (elements bounded in -1_000_000...1_000_000)",
+          "output_kind": "ArraySlice-safe sliding window sum helper",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "array with throwing predicate closure",
+          "operation": "implement struct SafeFilter with func filterThrowing<T>(_ items: [T], where predicate: (T) throws -> Bool) rethrows -> [T] and func firstThrowing<T>(_ items: [T], where predicate: (T) throws -> Bool) rethrows -> T? short-circuiting immediately on first match or first thrown error",
+          "output_kind": "rethrows collection helpers with verified short-circuit semantics",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "optional fallback merge struct",
+          "operation": "implement struct MemberPatch(displayName: String?, age: Int?) and struct MemberCard(displayName: String, age: Int) with func applying(_ patch: MemberPatch) throws -> MemberCard validating any non-nil displayName is non-empty before validating any non-nil age is in 0...150, leaving the original struct unchanged",
+          "output_kind": "non-mutating optional patch applier with strict error order",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Foundation & Codable Interop",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "JSON Data with ISO-style date string field",
+          "operation": "implement Codable Equatable struct AuditStamp(actor: String, day: String, sequence: Int) plus func encodeSortedJSON(_ stamp: AuditStamp) throws -> String using JSONEncoder with .sortedKeys and func decodeAuditStamp(_ json: String) throws -> AuditStamp rejecting empty actor, sequence < 0, or day not matching ASCII YYYY-MM-DD digits with month 01...12 and day 01...31",
+          "output_kind": "deterministic sorted-key JSON encoder and validating decoder",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Multi-Type Domain Contexts",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "struct BinSpec and struct LockerRow",
+          "operation": "implement struct BinSpec(id: Int, maxGrams: Int) and struct LockerRow with failable init?(bins: [BinSpec]) returning nil on duplicate ids or any maxGrams outside 1...1_000_000, mutating deposit(grams: Int, into binId: Int) throws checking grams in 1...1_000_000 before missing bin before capacity overflow, and func load(of binId: Int) -> Int?",
+          "output_kind": "two-type bounded locker row with failable init and rollback",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Deterministic Concurrency & Synchronization",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "NSLock-guarded once-only latch",
+          "operation": "implement final class SingleClaim<Value> guarded by NSLock with func tryClaim(_ value: Value) -> Bool succeeding only for the first caller and storing value, func claimedPayload() -> Value?, and func claimAttempts() -> Int counting all calls, verified under concurrent DispatchQueue.concurrentPerform",
+          "output_kind": "thread-safe single-winner latch with exact attempt counter",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 5,
+      "track": "context_unit",
+      "operations": [
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic frequency-capped bag",
+          "operation": "implement struct CappedBag<Element: Hashable> with failable init?(maxPerElement: Int) returning nil when maxPerElement < 1, mutating add(_ element: Element) throws (throwing .limitExceeded if element already at maxPerElement), mutating removeOne(_ element: Element) -> Bool, and func count(of element: Element) -> Int",
+          "output_kind": "generic per-element capped multiset with value semantics",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic sorted insertion list",
+          "operation": "implement struct SortedPairList<Key: Comparable, Value> maintaining entries sorted ascending by key (inserting equal keys after existing equal keys for stability) with mutating insert(key: Key, value: Value), func values(for key: Key) -> [Value], and var count: Int",
+          "output_kind": "generic stable sorted key-value list with duplicate key support",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with Self comparison helper",
+          "operation": "define protocol Revisioned with var revision: Int { get } and func isNewer(than other: Self) -> Bool defaulting in a protocol extension to self.revision > other.revision, plus generic function latestByRevision<T: Revisioned>(_ items: [T]) -> T? keeping the first item on revision ties, conformed by struct DocSnapshot(id: String, revision: Int)",
+          "output_kind": "protocol default comparison method and tie-stable selector",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with associated Error-free transform",
+          "operation": "define protocol StepTransform with associatedtype State and func apply(to state: State) -> State, plus generic function applyPipeline<T: StepTransform>(_ initial: T.State, steps: [T]) -> T.State applying steps left-to-right, conformed by enum IntStep (.add(Int), .clampMax(Int))",
+          "output_kind": "protocol associated State pipeline with concrete enum steps",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "Unicode string with prefix/suffix markers",
+          "operation": "implement struct AffixStripper with func stripOnce(_ text: String, prefix: String, suffix: String) -> String removing at most one leading occurrence of prefix and then at most one trailing occurrence of suffix on the remaining substring, preserving empty affixes and grapheme boundaries safely",
+          "output_kind": "deterministic single-pass Unicode affix stripper",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "fixed-width ASCII record line",
+          "operation": "implement struct FixedColumnReader with func extract(_ line: String, widths: [Int]) throws -> [String] throwing .invalidWidth if any width is outside 0...1_000, then .lengthMismatch if line.count != sum(widths), and otherwise slicing exact grapheme-cluster columns preserving all spaces verbatim",
+          "output_kind": "strict fixed-width column slicer preserving whitespace",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ArraySlice of Ints with step stride",
+          "operation": "implement struct StridePicker with func everyNth<T>(in slice: ArraySlice<T>, step: Int) throws -> [T] throwing .invalidStep if step < 1 and otherwise returning elements at offsets 0, step, 2*step, ... relative to slice.startIndex",
+          "output_kind": "ArraySlice-safe strided element selector",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ArraySlice with inversion and prefix helpers",
+          "operation": "implement struct SlicePivotHelper with func indexOfFirstInversion<T: Comparable>(in slice: ArraySlice<T>) -> Int? returning the zero-based offset relative to slice.startIndex of the first element strictly less than its predecessor (nil if count < 2 or non-decreasing), and func longestMatchingPrefix<T>(in slice: ArraySlice<T>, where predicate: (T) -> Bool) -> ArraySlice<T> preserving slice indices",
+          "output_kind": "ArraySlice-safe inversion finder and predicate prefix slicer",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "optional-valued bounded accumulator",
+          "operation": "implement struct OptionalStats with mutating include(_ value: Int?) (ignoring nil values; non-nil values in -1_000_000...1_000_000), func minValue() -> Int?, func maxValue() -> Int?, func sum() -> Int? (nil when no non-nil values included), and var validCount: Int, maintaining value-copy isolation",
+          "output_kind": "value-semantic optional-aware summary accumulator",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Foundation & Codable Interop",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "JSON object with string-keyed Int dictionary",
+          "operation": "implement Codable Equatable struct ScoreSheet(title: String, scores: [String: Int]) plus func decodeScoreSheet(_ json: String) throws -> ScoreSheet validating !title.isEmpty and all scores in 0...1000, and func sortedLeaderboard(from sheet: ScoreSheet) -> [(name: String, score: Int)] sorted descending by score then ascending by name",
+          "output_kind": "Codable dictionary payload with validation and deterministic sort",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Multi-Type Domain Contexts",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "struct ShiftWindow and struct DaySchedule",
+          "operation": "implement struct ShiftWindow(startMinute: Int, endMinute: Int) with failable init? requiring 0 <= startMinute && startMinute < endMinute && endMinute <= 1440, and struct DaySchedule with mutating book(id: String, slot: ShiftWindow) throws checking !id.isEmpty before duplicate id before half-open overlap with existing bookings, exposing count and bookedIds sorted by startMinute",
+          "output_kind": "two-type half-open schedule with explicit error order and rollback",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Deterministic Concurrency & Synchronization",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "NSLock-guarded min/max watermark tracker",
+          "operation": "implement final class SyncWatermark guarded by NSLock exposing func observe(_ value: Int) -> Bool (recording value, updating min and max, returning true iff first observation or strictly greater than prior max), and func bounds() -> (min: Int, max: Int, count: Int)? (nil before first observation), verified under concurrent DispatchQueue.concurrentPerform",
+          "output_kind": "thread-safe NSLock watermark with exact min/max/count invariants",
+          "difficulty": "medium"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,266 @@
+{
+  "Graphs, Intervals & Scheduling Boundaries": {
+    "small directed graph with numbered vertices": [
+      "list vertices common to every source to destination path when reachable",
+      "count walks of exactly k edges between named endpoints",
+      "find minimum edge reversals to reach every vertex from a root in an oriented tree",
+      "return the lexicographically earliest topological order with a fixed prefix",
+      "determine whether deleting at most one edge can make the graph acyclic",
+      "count incomparable pairs under transitive reachability",
+      "classify vertices by the parity of attainable walk lengths from a start",
+      "compute complete prerequisite sets for each node in a DAG",
+      "find the smallest closed vertex subset containing all marked vertices",
+      "return the first repeated vertex and entry step in a successor walk",
+      "find all universal destinations reachable from every vertex",
+      "count valid course orders for at most ten courses",
+      "find the minimum number of edges to add to strongly connect a DAG",
+      "calculate the longest common prefix of all maximal paths starting at a vertex in a DAG"
+    ],
+    "small undirected simple graph with vertices numbered from zero": [
+      "count distinct simple four cycles ignoring direction and rotation",
+      "find the smallest dominating set with lexicographic tie breaking",
+      "report edge additions that make a disconnected graph a tree",
+      "identify vertices in exactly one triangle",
+      "find the largest independent set containing a required vertex",
+      "count connected induced subgraphs of size k",
+      "find the fewest edges needed to visit every vertex in a single walk",
+      "compute distances to the cycle in a connected unicyclic graph",
+      "classify connected components as paths cycles or other",
+      "find a vertex ordering that witnesses a Hamiltonian path",
+      "return all pairs of nonadjacent vertices with identical neighbor sets",
+      "count proper color assignments from three named colors",
+      "compute each vertex eccentricity within its component",
+      "find the minimum weight edge cut separating two given nodes by exhaustive partition"
+    ],
+    "small rectangular board with specified terrain and orthogonal moves": [
+      "compute trapped region sizes isolated from the outer border",
+      "find shortest route after clearing at most one blocked cell",
+      "count routes using only right and down moves with exactly k turns",
+      "calculate last infection time from simultaneous sources with impassable walls",
+      "find the fewest water cells needed to connect two islands",
+      "assign each open cell to its closest depot breaking ties by depot number",
+      "count distinct island shapes up to translation only",
+      "find cells draining downhill to two specified borders",
+      "trace reflected beam exit or detect a mirror loop",
+      "compute minimum pushes to move a box to a goal around obstacles"
+    ],
+    "integer time slots and half-open jobs with explicit horizon": [
+      "assign unit jobs to earliest available slots within release and expiry bounds",
+      "count maximal intervals covered by exactly two reservations",
+      "calculate total busy time lost if each worker is removed in turn",
+      "locate the earliest fixed length window with minimum total load",
+      "find minimum maximum lateness when all jobs are available initially",
+      "return identifiers of intervals intersecting every other interval",
+      "find maximum idle stretch after moving one booking without changing order",
+      "compute start times on parallel machines using least loaded assignment",
+      "split a fixed sequence of jobs across k days minimizing largest daily sum",
+      "select the largest subset of tasks completable before individual deadlines",
+      "simulate preemptive shortest remaining processing time with arrivals",
+      "find minimum total duration of two disjoint bookings with a given combined reward"
+    ]
+  },
+  "Parsing, Stacks & Tree Boundaries": {
+    "bounded ASCII text with an explicit grammar and rejection rules": [
+      "parse signed scientific notation into normalized integer mantissa and decimal exponent",
+      "convert a clock with optional AM or PM marker into minutes since midnight",
+      "validate ISBN ten including optional separators and final X",
+      "parse a rectangular ASCII table with escaped vertical dividers",
+      "evaluate integer arithmetic in prefix notation with fixed arities",
+      "translate a sequence of musical note names with accidentals into semitone offsets",
+      "parse a compact path of compass directions and report the first revisited coordinate",
+      "extract named function calls and argument counts from nested call syntax",
+      "expand tabs at specified column stops with reset on newline",
+      "parse a short color literal with three four six or eight hex digits into RGBA bytes",
+      "convert spreadsheet column letters to one based column numbers and reject invalid spelling",
+      "parse a dice roll expression into minimum and maximum possible totals",
+      "decode a sequence of Morse letters with explicit word separators",
+      "verify a bounded decimal string against a supplied digit grouping pattern",
+      "find the first malformed percent escape and decode valid ASCII octets",
+      "convert a small matrix literal into rows while rejecting uneven widths",
+      "validate a simplified regular expression against a word using dot and star",
+      "compress consecutive page references into minimal ascending range text",
+      "read a line of space delimited assignments with quoted values and reject duplicate keys",
+      "interpret a tiny register program with conditional jumps and a step limit"
+    ],
+    "finite stream of integers or command tokens with explicit failure behavior": [
+      "simulate collisions of oppositely moving signed particles by size",
+      "find the longest contiguous well formed mixed bracket segment",
+      "compute exclusive function durations from nested start and end events",
+      "reduce adjacent runs of exactly k matching letters with cascading cancellations",
+      "insert the fewest parentheses to make every opening matched by two consecutive closings",
+      "compute the maximum nesting depth of overlapping lifetimes under strict last in first out release",
+      "find the first smaller value on each side treating ties as transparent",
+      "simulate folding a paper strip left or right and report layer order",
+      "evaluate nested ternary choices with single letter operands",
+      "count distinct stack contents visited by push pop and clear operations"
+    ],
+    "small rooted tree in validated parent array form with optional node labels": [
+      "count descendants having the same label as each node",
+      "list roots of subtrees containing exactly k leaves",
+      "find the first ancestor with a strictly larger value for every node",
+      "compute the smallest number of subtree flips to reach target binary labels",
+      "calculate the number of distinct labels on each root path",
+      "find a maximum weight subset with no parent and child selected together",
+      "identify all nodes that balance component sizes after their removal",
+      "return the lexicographically earliest leaf to root word",
+      "compute the traversal order after rerooting at a specified node",
+      "count unordered leaf pairs within a specified edge distance"
+    ],
+    "binary tree stored as indexed left and right child arrays with node values": [
+      "return vertical column groups ordered by depth then value",
+      "check whether a tree is complete and report the first position after a gap",
+      "compute minimum adjacent level swaps to sort each level of distinct values",
+      "find the largest subtree satisfying strict binary search ordering",
+      "count nodes visible from the root under a nondecreasing record rule",
+      "determine the longest path alternating left and right child links",
+      "list the rightmost visible node index at every depth",
+      "verify whether two trees are equivalent under independent sibling swaps"
+    ]
+  },
+  "Boundary & Edge-Case Arrays/Strings": {
+    "short array of bounded integers with any required parameters": [
+      "count subarrays whose range equals a given difference",
+      "return the first split where all left values are strictly below all right values",
+      "find the shortest nonempty subarray with sum at least a target allowing negatives",
+      "find minimum absolute sum of a pair chosen from different positions",
+      "count triplets whose values form a geometric progression in index order",
+      "return the maximum sum of a nonempty subarray after at most one deletion",
+      "partition a sorted array into consecutive groups of exactly k elements with bounded spread",
+      "find the smallest window containing every occurrence of some most frequent value",
+      "calculate lengths of alternating even and odd runs starting at each index",
+      "minimize largest gap between sorted positions by adding one integer position",
+      "count pairs whose sum is divisible by a positive modulus",
+      "return the earliest triple of indices matching a target sum",
+      "find minimum increments to make all values distinct",
+      "count prefixes that can be rearranged into a consecutive sequence without repeats",
+      "identify indices whose removal balances even and odd position sums after reindexing",
+      "find the longest subsequence with consecutive increasing values in original order",
+      "calculate maximum profit with two stock transactions and no overlapping holdings",
+      "count contiguous chunks in the finest partition that sorts by sorting chunks separately",
+      "recover an original nonnegative multiset from a shuffled union with its double",
+      "compute the first time all positions are marked by a stream of index updates",
+      "count rotations that place exactly k elements at their original value index",
+      "determine how far a walker gets when each positive climb consumes limited bricks or ladders"
+    ],
+    "short ASCII words or text with explicit alphabet and offset convention": [
+      "find shortest suffix whose removal leaves all characters unique",
+      "return all starts of anagram windows of a given needle",
+      "count distinct subsequences equal to a specified pattern",
+      "find minimum replacements to turn a string into alternating two specified letters",
+      "classify pairs of words by existence of a bijective character substitution",
+      "find maximum length substring containing equal numbers of three specified symbols",
+      "find the earliest repeated block occurring three times consecutively",
+      "count splits into three nonempty palindromes",
+      "produce the shortest common supersequence with lexicographic tie breaking",
+      "compute minimum segmentation into supplied dictionary words",
+      "find the first character index that breaks a prescribed alphabet ordering",
+      "choose the smallest cyclic shift of letters applied uniformly to map one word to another"
+    ],
+    "small rectangular integer matrix with explicit empty input conventions": [
+      "locate saddle points that are row minima and column maxima",
+      "count submatrices with a specified total",
+      "find largest rectangular frame with all border cells marked",
+      "compute the minimum falling path sum without repeating a column on adjacent rows",
+      "count negative entries in a matrix sorted descending by row and column",
+      "determine whether row and column flips can clear a binary matrix",
+      "apply gravity to column pieces above immovable barriers",
+      "compute clipped neighborhood averages rounded toward zero",
+      "find equal row and column sequence pairs on a square grid",
+      "calculate the perimeter of every monochrome region in row major discovery order"
+    ]
+  },
+  "Numeric, Bitwise & Combinatorial Boundaries": {
+    "small integers with explicit safe limits and invalid cases": [
+      "find the least positive integer with a given number of divisors",
+      "compute minimum changes to make a bounded number divisible by nine by replacing digits",
+      "count lattice paths that stay strictly below the diagonal until the endpoint",
+      "return the minimal length addition chain for a target at most twenty",
+      "find the smallest missing sum of two distinct positive squares above a threshold",
+      "count unsigned fixed width words invariant under reversal and complement together",
+      "enumerate integer sided triangles with prescribed perimeter grouped by angle class",
+      "compute the parity of each row in a triangular array of adjacent XOR reductions"
+    ]
+  },
+  "Generics & Where Constraints": {
+    "supplied generic protocol with explicit initializer and constrained associated types": [
+      "project sparse samples to the closest matching key under a supplied distance closure",
+      "detect a subsequence of elements repeated at regular index intervals",
+      "calculate pairwise dot products of equal length generic numeric rows",
+      "return generic quantile boundaries using nearest ranks and stable comparison",
+      "maintain an insertion ordered bag with removal of the most recent equal element",
+      "enumerate candidate keys shared by at least k dictionaries",
+      "build a reversible permutation from generic unique labels",
+      "rotate ownership of items across generic named bins by a specified cycle",
+      "derive the equality pattern of generic sequences using first appearance ordinals"
+    ]
+  },
+  "Protocols, Associated Types & Scope": {
+    "supplied domain types and protocol declaring all tested members": [
+      "compute library renewal eligibility from holds and loan age",
+      "assign music tracks to album sides with separate duration limits",
+      "convert a subway fare history to daily capped charges",
+      "select a compatible frame from artwork dimensions and mat widths",
+      "rank sailing race entries using a discarded worst result",
+      "map piano key numbers to octave and pitch class",
+      "choose a packaging orientation that minimizes unused shelf depth",
+      "group museum visitors by the earliest tour with sufficient open seats",
+      "determine the first applicable badge from ordered achievement conditions"
+    ]
+  },
+  "Foundation & Codable Interop": {
+    "supplied Codable model component with a specified JSON schema": [
+      "decode normalized fractions from a two integer unkeyed container",
+      "encode sorted sets of library subject codes into canonical arrays",
+      "decode color stops while enforcing strictly increasing positions",
+      "round trip labeled survey responses with explicit skipped answer markers",
+      "decode a sparse seating chart rejecting repeated seat coordinates"
+    ]
+  },
+  "Multi-Type Domain Contexts": {
+    "supplied value types and a service protocol declaring the exact construction API": [
+      "assign conference sessions to tracks by topic preference and remaining capacity",
+      "project tournament standings after head to head matches under fixed point rules",
+      "calculate yarn requirements by dye lot across a set of knitting patterns",
+      "match camera lenses to bodies through at most one mount adapter"
+    ]
+  },
+  "Collections, Slices & Closures": {
+    "supplied slice processing protocol with explicit closure signatures and index rules": [
+      "distribute a slice into columns by the least accumulated closure weight",
+      "return original slice indices where two predicates differ",
+      "pair each selected element with the next unused matching successor",
+      "compute a histogram of gaps between successful predicate matches",
+      "map a slice diagonally into ragged output rows using given widths",
+      "fold a slice from alternate ends until the state satisfies a condition",
+      "sample the middle element of each consecutive group sharing a projected key"
+    ]
+  },
+  "Unicode, String.Index & Parsing": {
+    "supplied text operation protocol defining units and invalid offset handling": [
+      "compute grapheme spans for each line excluding CRLF as one terminator",
+      "find the first grapheme containing more than one combining mark from a supplied range",
+      "swap nonoverlapping text ranges given by grapheme offsets",
+      "group graphemes into lines by a fixed UTF8 byte limit without splitting any",
+      "return the longest shared grapheme suffix of a word list",
+      "expand a selected grapheme to the maximal run of its supplied character class",
+      "mask the interior of each whitespace delimited word keeping both end graphemes",
+      "locate positions where grapheme boundaries and scalar offsets first diverge"
+    ]
+  },
+  "Optionals, Typed Errors & Value Semantics": {
+    "supplied error enum and value model with a fully declared update protocol": [
+      "validate optional lengths of a three segment folding ruler before extension",
+      "apply a library shelf relocation only when all destination positions are empty",
+      "adjust a photo contact sheet layout after changing the optional column count",
+      "choose a replacement train carriage under missing capacity data",
+      "infer a missing recipe weight from a declared total or return a typed discrepancy",
+      "split a reversible ordered itinerary at an optional overnight stop"
+    ]
+  },
+  "Deterministic Concurrency & Synchronization": {
+    "supplied synchronous protocol with order invariant outcomes and deterministic tests": [
+      "combine per tile brightness histograms from independent image strips",
+      "track parity of concurrent toggles on a row of indicator lights"
+    ]
+  }
+}

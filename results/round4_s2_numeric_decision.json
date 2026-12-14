@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-12",
+  "numeric_audit_manifest_sha256": "a0b998047973965b5b7d828d81607be08b91cc1c6d71dafd62c235c46a236c62",
+  "numeric_audit_decisions_sha256": "b7a1f3603d0c706df086b4eefb47aefdcf57773edb7586b5279ab2a796e355b1",
+  "batch23_decision_sha256": "a9f5f01ac936825d3ea13736e004976c32481286e47790a55475a382ff3ade90",
+  "overrides": [
+    {
+      "id": "r4_q2_000175",
+      "family_id": "fam_54cc60acf82b19af",
+      "source_sha256": "5b80a9e704fd526ef02ead1d1716727db4f1f232332cee35c97cea3dd281f7c8",
+      "proposed": "quarantine",
+      "decision": "exclude",
+      "reason": "One part gives exactly one partition of Int.max. The n + 1 trap precedes allocation and is independent of the unrepresentable p(417)."
+    },
+    {
+      "id": "r4_q2_000201",
+      "family_id": "fam_1da0607b986591ee",
+      "source_sha256": "898046a919c5b93803ccdb033c355e98093cbd6ab863b801c9c19bf716229a0a",
+      "proposed": "quarantine",
+      "decision": "exclude",
+      "reason": "The only denomination equals the requested amount. The unique minimum is [Int.max]. The amount + 1 trap precedes allocation."
+    },
+    {
+      "id": "r4_q2_000748",
+      "family_id": "fam_f01552696c0d327b",
+      "source_sha256": "6727800188d34b543d39c43710e4a596fb55638d5f560b539c94b921b8257691",
+      "proposed": "quarantine",
+      "decision": "exclude",
+      "reason": "With zero ones there is exactly one necklace at length 64. The teacher returns zero twice. No length cap is specified."
+    }
+  ],
+  "decisions": {
+    "exclude": [
+      "r4_b3_0010",
+      "r4_b3_0058",
+      "r4_b3_0093",
+      "r4_q2_000048",
+      "r4_q2_000150",
+      "r4_q2_000175",
+      "r4_q2_000186",
+      "r4_q2_000201",
+      "r4_q2_000521",
+      "r4_q2_000594",
+      "r4_q2_000748",
+      "r4_q2_000756",
+      "r4_q2_000901",
+      "r4_q2_000934",
+      "r4_q2_001030",
+      "r4_q2_001054",
+      "r4_q2_001076",
+      "r4_q2_001129",
+      "r4_q2_001168"
+    ],
+    "quarantine": [
+      "r4_b3_0031",
+      "r4_q2_000370",
+      "r4_q2_000468",
+      "r4_q2_000661",
+      "r4_q2_000697",
+      "r4_q2_000989"
+    ]
+  }
+}

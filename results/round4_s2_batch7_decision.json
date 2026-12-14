@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-12",
+  "checkpoint7_stage1_manifest_sha256": "ef0f6f663e52bf06ff470a9cc13cbfb0f40acdabd2f05c79670fcf4f15efcb1e",
+  "hardening_decision_sha256": "f5183d5fb1f12647e466ef9ce2033db3b59111a96c958ebe662a58492dcf6a46",
+  "stage1_review_sha256": "db37e59ef6f85ccc11dadfad6bd86ed91c9798073610a616c917ab1b633461de",
+  "stage1_sft_sha256": "2b6dad23fa9acad94292084d23bc2480c0c7f3a20497778d61e4f4c06e793681",
+  "docker_image": "swift@sha256:ba9cf5581a1e3995eea88826033863114e2dbca8c0e7f6af1988d7cbb3fdce40",
+  "swift_flags": [
+    "-swift-version",
+    "5",
+    "-Onone"
+  ],
+  "changes": [
+    {
+      "id": "r4_q2_001453",
+      "family_id": "fam_8b7f7ed58896b37c",
+      "source_sha256": "78d81922edcc4467b96842fac427dff34a403a8d12ddb98ff7b310de57278228",
+      "prior": "accept",
+      "decision": "exclude",
+      "reason": "Empty tickets must return an empty dictionary even after a successful load. The prior lane remained in the returned dictionary.",
+      "probe_tests": "var deck = try! FerryDeck(laneCount: 1, laneLengths: [4])\nlet first = try! deck.load([.car])\nassert(first[0] == [.car])\nlet second = try! deck.load([])\nprint(\"empty result count\", second.count)",
+      "expected_stdout": "empty result count 0",
+      "observed_stdout": [
+        "empty result count 1",
+        "empty result count 1"
+      ],
+      "original_exit_codes": [
+        0,
+        0
+      ],
+      "probe_exit_codes": [
+        0,
+        0
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "r4_q2_001452",
+      "family_id": "fam_991f04b9c0999187",
+      "source_sha256": "e22db06fbe24f30a67b967e8d9878f3cac2b37ee83f0a736516491f955078d81",
+      "prior": "accept",
+      "decision": "accept",
+      "reason": "Both LF and CRLF were rejected and the empty separator was accepted.",
+      "probe_tests": "for sep in [\"A\\nB\", \"A\\r\\nB\", \"\"] {\n    do { _ = try BadgeFormatter(separator: sep); print(\"accepted\") }\n    catch BadgeError.invalidSeparator { print(\"rejected\") }\n    catch { assertionFailure(\"unexpected error\") }\n}",
+      "expected_stdout": "rejected\nrejected\naccepted",
+      "observed_stdout": [
+        "rejected\nrejected\naccepted",
+        "rejected\nrejected\naccepted"
+      ],
+      "original_exit_codes": [
+        0,
+        0
+      ],
+      "probe_exit_codes": [
+        0,
+        0
+      ]
+    }
+  ],
+  "conservative": {
+    "families": 206,
+    "rows": 230,
+    "excluded_families": 151,
+    "quarantined_families": 32,
+    "eligible": {
+      "algo_unit": 72,
+      "context_unit": 46
+    },
+    "deficits": {
+      "algo_unit": 28,
+      "context_unit": 54
+    },
+    "track_minimum_met": false
+  },
+  "surviving_context_families_sha256": "71653912c41835e3ce70b932aa263f541d091a6a3dd78bba783ad2439ccf6753"
+}

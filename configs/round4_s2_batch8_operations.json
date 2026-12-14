@@ -1,0 +1,1032 @@
+{
+  "schema_version": "round4.batch8_catalog.v1",
+  "notes": "Batch 8 dual-track catalog: 10 waves of 12 in order C,A,C,A,C,C,A,C,A,C (72 context_unit + 48 algo_unit). Appends r4_q2_001501..r4_q2_001620 after unchanged 1,500-row Stage 1 queue prefix.",
+  "waves": [
+    {
+      "wave": 1,
+      "track": "context_unit",
+      "rotating_slot": "Collections, Slices & Closures",
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Tag and Comparable Weight parameters",
+          "operation": "implement a generic vineyard harvest crate rack indexing grape varieties by Tag with weight-capped bin placement and sorted variety totals",
+          "output_kind": "crate placement outcome or bin-weight error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Node and Equatable Artifact parameters",
+          "operation": "implement a generic archaeological trench catalog linking excavation squares to artifact specimens with duplicate-ID rejection and stratum lookup",
+          "output_kind": "optional specimen list and catalog count",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic ring storage struct with Comparable Key and Equatable Payload",
+          "operation": "implement a generic seismograph station trigger buffer keeping top-K peak tremors per sensor key with deterministic oldest-first tie eviction",
+          "output_kind": "sorted tremor readings array",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Folio and Seal plus conforming struct",
+          "operation": "implement a medieval scriptorium parchment vault conforming to a folio-custody protocol that checks out numbered manuscripts and rejects double-sealing",
+          "output_kind": "custody seal receipt or vault error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Valve and Pressure plus mutating struct",
+          "operation": "implement a botanical conservatory misting manifold conforming to a zone-irrigation protocol that enforces bounded pressure steps and dry-run interlocks",
+          "output_kind": "zone pressure snapshot or manifold error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct parsing grapheme-indexed strings with pre-existing token enum",
+          "operation": "implement a philatelic stamp overprint inspector slicing accented country inscriptions by grapheme offsets and checking surcharge prefix tags",
+          "output_kind": "parsed overprint descriptor or format error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct scanning unicode scalars with pre-existing error enum",
+          "operation": "implement a choral libretto syllable counter scanning accented lyric lines into hyphen-delimited grapheme syllables while rejecting stray control scalars",
+          "output_kind": "array of syllable strings or libretto error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct operating on ArraySlice windows with caller-supplied predicate closure",
+          "operation": "implement a lighthouse foghorn pulse grouper scanning an ArraySlice of integer durations into calm and blast runs via a caller threshold predicate",
+          "output_kind": "array of run-summary structs",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct wrapping array pipeline with key-extractor and reducer closures",
+          "operation": "implement an alpine hut supply consolidator grouping porter packs by trailhead closure and summing bounded integer ration weights per depot",
+          "output_kind": "sorted depot-weight summary array",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with typed Error enum and rollback guarantee",
+          "operation": "implement a clockmaker mainspring torque journal recording winding notches with bounded tension limits, rollback on overwind error, and copy isolation",
+          "output_kind": "mutated journal value or torque error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with custom CodingKeys and JSON round-trip helper",
+          "operation": "implement a Codable planetarium star-projector cue sheet with snake_case keys validating bounded azimuth degrees and non-empty constellation titles",
+          "output_kind": "decoded cue sheet and deterministic JSON data",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing kiln, glaze, and error enums with studio protocol",
+          "operation": "implement a glassblowing annealer bay coordinator matching molten piece thicknesses to cooling bay curves while enforcing bay capacity and temperature bands",
+          "output_kind": "bay assignment receipt or annealer error",
+          "difficulty": "hard"
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "track": "algo_unit",
+      "operations": [
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of bounded integers and integer window limit",
+          "operation": "count contiguous subarrays whose alternating adjacent differences strictly flip sign with length at least two, handling empty and flat plateaus",
+          "output_kind": "integer subarray count",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "two ASCII lowercase strings and integer mismatch budget",
+          "operation": "find the leftmost starting index in a haystack string where a needle matches with at most k single-character substitutions, returning nil if impossible",
+          "output_kind": "optional integer index",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of bounded integers representing heights",
+          "operation": "compute the longest contiguous ridge where elements strictly increase to a single peak and strictly decrease afterward, returning zero if none exists",
+          "output_kind": "integer ridge length",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "node count and list of directed edges between bounded integer vertices",
+          "operation": "find all sink vertices reachable from a start vertex in a directed graph with cycles, returning sorted unique vertex indices or empty on out-of-range start",
+          "output_kind": "sorted integer array",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of closed integer intervals and query point",
+          "operation": "compute the minimum number of closed intervals to remove so no point is covered more than twice, returning zero for empty or already valid sets",
+          "output_kind": "integer removal count",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted undirected edge list and vertex count",
+          "operation": "determine the minimum bottleneck edge weight across all paths from source to destination in a bounded undirected graph, returning nil if disconnected",
+          "output_kind": "optional integer bottleneck weight",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "bounded positive integer target product p",
+          "operation": "find the smallest positive integer whose decimal digits multiply to a bounded target product p, returning nil when p < 1 or no digit factorization exists",
+          "output_kind": "optional integer",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "bounded positive integer base and array of non-negative digits",
+          "operation": "add one to an arbitrary-length big-endian digit array in a validated base between 2 and 36, returning nil on invalid base or out-of-range digit",
+          "output_kind": "optional integer digit array",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "bounded non-negative integer n and modulus m",
+          "operation": "compute the n-th Tribonacci number modulo m for bounded n and m >= 2 using overflow-safe modular addition, returning nil when n < 0 or m < 2",
+          "output_kind": "optional integer remainder",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "ASCII expression string with parentheses and non-negative integers",
+          "operation": "compute the maximum nesting depth of balanced round and square brackets while returning nil on any mismatched, unclosed, or unexpected bracket",
+          "output_kind": "optional integer depth",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "level-order optional integer array representing a binary tree",
+          "operation": "compute the right-side view of a binary tree given as a level-order [Int?] array, handling empty arrays and nil subtrees cleanly",
+          "output_kind": "integer array of rightmost values per level",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of bounded integers representing stack push and pop values",
+          "operation": "validate whether a popped sequence of distinct integers can be produced from a pushed sequence via a single stack, returning false on length or element mismatch",
+          "output_kind": "boolean validity result",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "track": "context_unit",
+      "rotating_slot": "Optionals, Typed Errors & Value Semantics",
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Station and Comparable Reading parameters",
+          "operation": "implement a generic tide-gauge station ledger recording bounded water-level readings per Station with monotone timestamp guard and per-station median lookup",
+          "output_kind": "optional reading value or ledger error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Slot and Equatable Lens parameters",
+          "operation": "implement a generic cinema projection turret rack tracking mounted optical lenses across numbered slots with swap atomicity and mounted-lens queries",
+          "output_kind": "turret state snapshot or rack error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Comparable Rank and Hashable Token parameters",
+          "operation": "implement a generic regatta buoy rounding board admitting sailboats with unique Token IDs and returning ranked finishes with arrival-order tie breaks",
+          "output_kind": "ordered finish standings array",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Parcel and Bay plus conforming struct",
+          "operation": "implement a postal pneumatic-tube routing switch conforming to a canister-dispatch protocol that validates destination bays and tracks in-transit canisters",
+          "output_kind": "dispatch receipt or switch error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Reel and Cue plus mutating struct",
+          "operation": "implement a vinyl mastering lathe controller conforming to a lacquer-cut protocol that sequences side-A/side-B groove cues within bounded minute budgets",
+          "output_kind": "cut summary struct or lathe error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct with pre-existing segment enum parsing grapheme-safe Strings",
+          "operation": "implement a cartographic map-legend label fitter truncating accented river names to exact grapheme column widths and appending validated elevation suffixes",
+          "output_kind": "formatted legend string or label error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct tokenizing unicode strings with typed Error enum",
+          "operation": "implement a botanical binomial tag parser splitting accented genus-species pairs and optional cultivar quotes while rejecting malformed delimiters",
+          "output_kind": "parsed taxon struct or parse error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct wrapping ArraySlice processing with caller predicate and transform closures",
+          "operation": "implement an ornithology banding net tallier partitioning an ArraySlice of bird sightings by habitat closure and counting distinct species per zone",
+          "output_kind": "dictionary of zone species counts",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with typed Error enum and atomic batch update",
+          "operation": "implement a luthier violin-varnish coat log tracking drying hours per coat with strict coat-sequence checks, error rollback, and value-copy isolation",
+          "output_kind": "updated varnish log or coat error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "immutable value struct with failable init and deterministic error precedence",
+          "operation": "implement a speleology cave-survey leg descriptor validating bounded azimuth integers, inclination grades, and station codes with strict error priority",
+          "output_kind": "validated survey leg or typed error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with custom CodingKeys and strict JSONDecoder validation",
+          "operation": "implement a Codable meteorological balloon sonde manifest mapping snake_case JSON fields while rejecting non-increasing altitude checkpoints",
+          "output_kind": "decoded sonde manifest and round-trip JSON",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing loom, shuttle, and error enums with weaving protocol",
+          "operation": "implement a jacquard textile loom shuttle scheduler assigning dyed yarn shuttles to warp tracks while preventing adjacent color conflicts and slot overflow",
+          "output_kind": "shuttle schedule receipt or loom error",
+          "difficulty": "hard"
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "track": "algo_unit",
+      "operations": [
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of bounded integers and integer step stride",
+          "operation": "rotate each contiguous block of size k in an array to the right by one position leaving any trailing partial block unchanged, returning empty for empty input",
+          "output_kind": "transformed integer array",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of bounded integers",
+          "operation": "find the longest contiguous subarray where every element equals either the subarray minimum or minimum plus one, returning zero for empty arrays",
+          "output_kind": "integer subarray length",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "two sorted integer arrays and bounded integer k",
+          "operation": "return the k smallest pairwise sums picking one element from each sorted array with tie-breaking by first-array index, returning empty when k <= 0 or either array is empty",
+          "output_kind": "array of bounded integer sums",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of half-open integer intervals [start, end)",
+          "operation": "find the earliest integer coordinate with maximum overlap across half-open intervals, returning nil if no valid non-empty interval exists",
+          "output_kind": "optional integer coordinate",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "vertex count and undirected edge list",
+          "operation": "count connected components that are exact trees (connected and acyclic) in a bounded undirected graph with self-loops and parallel edges treated as cycles",
+          "output_kind": "integer tree component count",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "2D integer grid of 0s and 1s",
+          "operation": "compute the shortest 4-directional step distance from top-left to bottom-right in a binary grid allowing at most one blocked cell traversal, returning -1 if impossible",
+          "output_kind": "integer step count",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "bounded non-negative integer n",
+          "operation": "compute the next higher integer with the exact same popcount (number of 1-bits) as n within bounded 31-bit non-negative range, returning nil if n <= 0 or no representable value exists",
+          "output_kind": "optional integer",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "array of bounded positive integers",
+          "operation": "compute the greatest common divisor of all pairwise differences between adjacent elements, returning zero for arrays with fewer than two elements or all-equal values",
+          "output_kind": "integer GCD value",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "bounded non-negative integers n and k",
+          "operation": "compute binomial coefficient C(n, k) for bounded n <= 60 using overflow-safe multiplicative reduction, returning nil on negative inputs or overflow",
+          "output_kind": "optional integer binomial coefficient",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "ASCII path string with slash-separated segments",
+          "operation": "canonicalize a POSIX-like relative or absolute path resolving dot and double-dot segments without escaping root, returning nil on empty input or null characters",
+          "output_kind": "optional canonical path string",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of bounded integers",
+          "operation": "for each index in an array compute the distance to the next strictly greater element to its right using a monotonic stack, outputting zero when none exists",
+          "output_kind": "integer distance array",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "level-order optional integer array representing a binary tree",
+          "operation": "check whether a binary tree given as a level-order [Int?] array is height-balanced (every node's left and right subtree heights differ by at most 1)",
+          "output_kind": "boolean balance result",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 5,
+      "track": "context_unit",
+      "rotating_slot": "Foundation & Codable Interop",
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable SampleID and Comparable Concentration",
+          "operation": "implement a generic marine-biology plankton jar rack storing labeled specimen vials with threshold filtering and duplicate-vial rejection",
+          "output_kind": "filtered specimen array or rack error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Channel and Equatable Preset",
+          "operation": "implement a generic radio-telescope receiver bank mapping frequency channels to calibration presets with atomic bank swap and preset diffing",
+          "output_kind": "changed channel list or bank error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Comparable Priority and Hashable Ticket",
+          "operation": "implement a generic printmaking lithography press queue ordering plate editions by priority with deterministic insertion-order ties and capacity cap",
+          "output_kind": "next plate ticket or queue error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Cage and Shaft plus conforming struct",
+          "operation": "implement a historic mine-hoist bell signaler conforming to a shaft-dispatch protocol that validates cage-level transitions and emergency lockouts",
+          "output_kind": "hoist dispatch receipt or signaler error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Bell and Pattern plus mutating struct",
+          "operation": "implement a campanology tower-bell change ringer conforming to a peal-stepper protocol that verifies valid adjacent-bell swaps per row",
+          "output_kind": "updated bell permutation or peal error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct scanning grapheme clusters with pre-existing delimiter enum",
+          "operation": "implement a genealogical archival index card normalizer collapsing accented multi-word surnames and extracting exact grapheme initials safely",
+          "output_kind": "normalized index entry or format error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct parsing unicode text with typed Error enum",
+          "operation": "implement a puppet-theatre dialogue cue parser splitting accented speaker tags and bracketed stage directions while rejecting nested or unclosed brackets",
+          "output_kind": "array of dialogue cues or parser error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct operating on ArraySlice with caller grouping and scoring closures",
+          "operation": "implement a chess-club Swiss pairing table bucketing players from an ArraySlice by score-group closure and selecting top pairings via caller comparator",
+          "output_kind": "array of paired player tuples",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with typed Error enum and rollback on failure",
+          "operation": "implement a bookbinder signature-gathering tray tracking folded folio signatures in page order with duplicate rejection, rollback on error, and copy isolation",
+          "output_kind": "updated tray value or gathering error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with custom CodingKeys and JSON round-trip",
+          "operation": "implement a Codable botanical seed-bank germination lot decoding snake_case JSON trays while enforcing bounded humidity percentages and unique lot codes",
+          "output_kind": "decoded germination lot and JSON data",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable enum with associated values and custom CodingKeys",
+          "operation": "implement a Codable funicular tramway maintenance bulletin encoding inspection and cable-tension records with tagged JSON keys and bounded integer readings",
+          "output_kind": "decoded bulletin list and round-trip JSON",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing greenhouse, bench, and error enums with nursery protocol",
+          "operation": "implement an orchid propagation bench planner placing humidity-tiered pots onto misted greenhouse benches while honoring shade classes and bench capacity",
+          "output_kind": "bench placement manifest or nursery error",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 6,
+      "track": "context_unit",
+      "rotating_slot": "Multi-Type Domain Contexts",
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Bin and Comparable Grade parameters",
+          "operation": "implement a generic coffee-roastery green-bean silo tracker indexing micro-lots by Bin with grade-threshold queries and bounded bag inventory",
+          "output_kind": "matching micro-lot list or silo error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Track and Equatable Clip parameters",
+          "operation": "implement a generic foley sound-effects cue bin mapping timeline tracks to audio clips with non-overlapping placement checks and track summaries",
+          "output_kind": "track clip array or placement error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Comparable Altitude and Hashable Beacon",
+          "operation": "implement a generic glider ridge-soaring thermal log keeping the top-N lift beacons ordered by altitude with FIFO tie-breaking and duplicate-ID update",
+          "output_kind": "sorted beacon array",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype LockGate and Vessel plus conforming struct",
+          "operation": "implement a canal lock-chamber operator conforming to a waterway-transit protocol that sequences gate opening, water leveling, and vessel clearance",
+          "output_kind": "transit receipt struct or lock error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Dye and Vat plus mutating struct",
+          "operation": "implement an indigo-dyeing vat steward conforming to a dip-cycle protocol that enforces rest intervals between dips and bounded pigment concentration",
+          "output_kind": "vat cycle status or dyeing error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct slicing grapheme clusters with pre-existing marker enum",
+          "operation": "implement a crossword-clue grid captioner wrapping accented clue text at exact grapheme line widths without splitting hyphenated words mid-cluster",
+          "output_kind": "array of wrapped lines or caption error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct scanning unicode scalars with typed Error enum",
+          "operation": "implement a numismatic coin-mint legend decoder extracting accented inscription fields separated by interpuncts while rejecting empty or overlong tokens",
+          "output_kind": "array of inscription fields or decoder error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct wrapping ArraySlice windows with caller-supplied reducer closure",
+          "operation": "implement a rowing-regatta split-time analyzer slicing an ArraySlice of stroke counts into fixed-length lap windows and folding each lap via a caller closure",
+          "output_kind": "array of folded lap results",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with typed Error enum and transactional rollback",
+          "operation": "implement a cheesemaking cave-aging rack journal recording wheel turns and brine washes with bounded ripeness days, error rollback, and value isolation",
+          "output_kind": "updated rack journal or aging error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with custom CodingKeys and JSONEncoder/JSONDecoder",
+          "operation": "implement a Codable aquarium reef-lighting photoperiod schedule mapping snake_case JSON channels while validating bounded minute-of-day ramps",
+          "output_kind": "decoded photoperiod schedule and JSON data",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing hangar, glider, and error enums with airfield protocol",
+          "operation": "implement a sailplane winch-launch strip coordinator assigning gliders to launch lanes based on wingspan class, cable availability, and runway clearance",
+          "output_kind": "launch assignment struct or airfield error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing chamber, specimen, and error enums with museum protocol",
+          "operation": "implement a paleontology fossil-prep lab drawer manager assigning matrix blocks to preparation benches by hardness grade and dust-hood availability",
+          "output_kind": "bench assignment receipt or lab error",
+          "difficulty": "hard"
+        }
+      ]
+    },
+    {
+      "wave": 7,
+      "track": "algo_unit",
+      "operations": [
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of bounded integers and integer target sum",
+          "operation": "find the shortest contiguous subarray of positive integers whose sum is at least target, returning zero if no such subarray exists or target <= 0",
+          "output_kind": "integer minimum length",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "two ASCII strings",
+          "operation": "determine whether the second string is a subsequence of the first after removing at most one contiguous substring of fixed length k from the first string",
+          "output_kind": "boolean result",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of bounded integers",
+          "operation": "compress consecutive runs of identical integers into (value, count) pairs and return only pairs whose count meets or exceeds a bounded threshold minRun",
+          "output_kind": "array of value-count pairs",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of closed integer intervals and array of point queries",
+          "operation": "for each integer query point return the length of the smallest closed interval containing it, or -1 if no interval covers that point",
+          "output_kind": "integer array of lengths",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed graph adjacency list and vertex count",
+          "operation": "find the length of the shortest directed cycle in an unweighted directed graph with bounded vertex count, returning nil if the graph is acyclic",
+          "output_kind": "optional integer cycle length",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of task duration pairs (setup, run) and bounded worker count",
+          "operation": "schedule independent jobs greedily onto m identical machines in longest-processing-time-first order with index tie-breaking and return the final makespan",
+          "output_kind": "integer makespan",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "bounded positive integer n",
+          "operation": "count how many ways a bounded positive integer n can be written as a sum of two or more consecutive positive integers, returning zero when n < 3",
+          "output_kind": "integer representation count",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "array of bounded non-negative integers",
+          "operation": "compute the maximum bitwise XOR of any two elements in an array of bounded non-negative integers, returning zero when fewer than two elements exist",
+          "output_kind": "integer max XOR",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "bounded integer amount and array of positive coin denominations",
+          "operation": "count distinct unordered combinations of coin denominations summing to a bounded amount, returning 1 for amount == 0 and 0 for negative amount or invalid coins",
+          "output_kind": "integer combination count",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "ASCII arithmetic string with +, -, *, and non-negative integers",
+          "operation": "evaluate a whitespace-tolerant integer expression with +, -, and * precedence (no parentheses) using overflow-checked arithmetic, returning nil on syntax error or overflow",
+          "output_kind": "optional integer result",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "level-order optional integer array representing a binary tree",
+          "operation": "compute the diameter (maximum edge count between any two nodes) of a binary tree given as a level-order [Int?] array, returning zero for empty or single-node trees",
+          "output_kind": "integer diameter",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "encoded repetition string like 3[a2[b]]",
+          "operation": "decode a bounded nested repeat-count string with digits, lowercase ASCII letters, and square brackets, returning nil on malformed syntax or output exceeding maxLen",
+          "output_kind": "optional decoded string",
+          "difficulty": "hard"
+        }
+      ]
+    },
+    {
+      "wave": 8,
+      "track": "context_unit",
+      "rotating_slot": "Deterministic Concurrency & Synchronization",
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Shelf and Comparable Vintage parameters",
+          "operation": "implement a generic archive film-canister vault indexing nitrate reels by Shelf with oldest-vintage lookup, capacity limits, and duplicate-reel guards",
+          "output_kind": "optional reel entry or vault error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Bay and Equatable Tool parameters",
+          "operation": "implement a generic bicycle-coop repair-stand crib tracking checked-out specialty tools across workstations with return validation and missing-tool lists",
+          "output_kind": "crib status summary or checkout error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Comparable Score and Hashable EntryID",
+          "operation": "implement a generic origami-exhibition jury tally keeping bounded top-K entries ordered by Score with deterministic EntryID tie-breaking",
+          "output_kind": "sorted finalist entry list",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Cart and Line plus conforming struct",
+          "operation": "implement a heritage cable-car barn dispatcher conforming to a grip-car protocol that assigns numbered cars to uphill routes and tracks brake checks",
+          "output_kind": "route dispatch receipt or barn error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Pipe and Stop plus mutating struct",
+          "operation": "implement a pipe-organ windchest registration controller conforming to a stop-console protocol that validates coupled ranks against wind-pressure budgets",
+          "output_kind": "active registration snapshot or console error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct parsing grapheme-safe Strings with pre-existing token enum",
+          "operation": "implement a typography foundry specimen-line trimmer clipping accented pangram previews to exact grapheme widths and appending an ellipsis marker",
+          "output_kind": "trimmed specimen string or trim error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct scanning unicode strings with typed Error enum",
+          "operation": "implement a choir-seating nameplate parser splitting accented singer names and voice-part codes (`S1`, `A2`, `T1`, `B2`) with strict separator checks",
+          "output_kind": "parsed nameplate struct or format error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct operating on ArraySlice with caller filter and combiner closures",
+          "operation": "implement a meteorological rain-gauge bucket aggregator scanning an ArraySlice of hourly readings, filtering dry hours via closure, and merging storm bursts",
+          "output_kind": "array of storm burst totals",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with typed Error enum and rollback on error",
+          "operation": "implement a darkroom film-developing tank timer log recording chemical bath steps in strict order with temperature-band checks, rollback, and copy isolation",
+          "output_kind": "updated bath log or darkroom error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with custom CodingKeys and JSON round-trip",
+          "operation": "implement a Codable apiary honey-extraction batch manifest mapping snake_case JSON frames while rejecting negative jar weights or duplicate batch IDs",
+          "output_kind": "decoded extraction manifest and JSON data",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing slipway, boat, and error enums with boatyard protocol",
+          "operation": "implement a wooden-boatyard haul-out cradle scheduler matching keel types to slipway cradles while enforcing tide-window clearance and cradle load limits",
+          "output_kind": "cradle assignment receipt or boatyard error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Deterministic Concurrency & Synchronization",
+          "input_structure": "final class using NSLock with pre-existing permit enum verified via DispatchQueue.concurrentPerform",
+          "operation": "implement a thread-safe observatory-dome shutter interlock using NSLock to track active instrument leases, peak lease counts, and idempotent releases",
+          "output_kind": "deterministic lease snapshot under concurrent access",
+          "difficulty": "hard"
+        }
+      ]
+    },
+    {
+      "wave": 9,
+      "track": "algo_unit",
+      "operations": [
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of bounded integers and integer window size k",
+          "operation": "compute the sliding-window maximum over every contiguous window of length k using a deque, returning empty when k <= 0 or k > array count",
+          "output_kind": "integer array of window maxima",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of bounded integers",
+          "operation": "find the minimum number of adjacent swaps needed to group all odd integers together contiguously, returning zero if fewer than two odds exist",
+          "output_kind": "integer minimum swaps",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of bounded non-negative integers and increment budget k",
+          "operation": "compute the maximum frequency achievable for any single value by applying at most k total +1 increments across elements of a bounded non-negative array, returning zero for empty input",
+          "output_kind": "integer maximum frequency",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "vertex count and undirected edge list",
+          "operation": "check whether an undirected graph is bipartite and return a canonical 2-coloring (0/1 starting with 0 at each component's smallest vertex) or nil if an odd cycle exists",
+          "output_kind": "optional integer color array",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "two sorted disjoint lists of closed integer intervals",
+          "operation": "compute the intersection of two lists of closed integer intervals returning sorted disjoint overlapping intervals, handling single-point touches and empty inputs",
+          "output_kind": "array of closed interval pairs",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed weighted DAG edge list and source vertex",
+          "operation": "compute the longest path distance from a source vertex to every reachable vertex in a bounded DAG, returning nil if a cycle is detected or source is out of bounds",
+          "output_kind": "optional array of optional distances",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "bounded non-negative integer n",
+          "operation": "convert a bounded non-negative integer n into its Zeckendorf representation (unique sum of non-consecutive Fibonacci numbers in descending order), returning empty for n == 0 and nil for n < 0",
+          "output_kind": "optional integer array",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "array of bounded integers",
+          "operation": "find the two indices of distinct elements whose product is maximized without assuming positivity, breaking ties by smaller first index then smaller second index, returning nil if count < 2",
+          "output_kind": "optional pair of indices",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "bounded positive integers a, b, and modulus m",
+          "operation": "compute modular exponentiation (a^b) mod m for bounded non-negative a, b and m >= 1 using overflow-safe binary exponentiation, returning nil on negative inputs or m < 1",
+          "output_kind": "optional integer remainder",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "preorder and inorder traversal arrays of distinct integers",
+          "operation": "reconstruct the postorder traversal of a binary tree from valid preorder and inorder arrays of distinct integers, returning nil if inputs are inconsistent",
+          "output_kind": "optional postorder integer array",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of non-negative integers representing histogram bar heights",
+          "operation": "compute the largest rectangular area in a bounded non-negative histogram using a monotonic stack, returning zero for empty input",
+          "output_kind": "integer max area",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "algo_boundaries",
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "ASCII CSV-like line with optional quoted fields",
+          "operation": "split a single ASCII record line on commas respecting double-quoted fields and doubled-quote escapes, returning nil on unclosed quotes or stray characters after closing quote",
+          "output_kind": "optional array of field strings",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 10,
+      "track": "context_unit",
+      "rotating_slot": "Collections, Slices & Closures",
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Drawer and Comparable Size parameters",
+          "operation": "implement a generic watchmaker jewel-bearing tray indexing ruby bushings by Drawer with exact-size lookup, bounded stock counts, and depletion errors",
+          "output_kind": "optional bushing count or tray error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Lane and Equatable Sample parameters",
+          "operation": "implement a generic soil-core agronomy rack mapping field-plot lanes to mineral samples with duplicate-core guards and plot-level extraction",
+          "output_kind": "lane sample list or rack error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Comparable Urgency and Hashable CaseID",
+          "operation": "implement a generic wildlife-rehab triage board admitting injured birds with unique CaseIDs and popping highest-urgency cases with FIFO tie-breaking",
+          "output_kind": "optional triage case and board count",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Car and Siding plus conforming struct",
+          "operation": "implement a freight-yard hump-classification switch conforming to a siding-routing protocol that routes railcars by destination code within track-length caps",
+          "output_kind": "siding placement receipt or yard error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Lamp and Lens plus mutating struct",
+          "operation": "implement a coastal-beacon Fresnel-lens rotator conforming to a flash-character protocol that validates bounded flash-period patterns and lamp failovers",
+          "output_kind": "beacon state snapshot or rotator error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct scanning grapheme clusters with pre-existing tag enum",
+          "operation": "implement a multilingual tram-destination sign scroller extracting fixed-width grapheme viewports at a wrap offset without splitting combining accents",
+          "output_kind": "viewport string or scroll error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct tokenizing unicode strings with typed Error enum",
+          "operation": "implement a recipe-index spice-measure parser splitting accented spice labels and bounded integer gram quantities separated by colons",
+          "output_kind": "array of spice-measure structs or parse error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct operating on ArraySlice windows with caller predicate closure",
+          "operation": "implement a geothermal borehole temperature profiler scanning an ArraySlice of integer depth readings into anomaly segments via a caller threshold closure",
+          "output_kind": "array of anomaly segment structs",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct wrapping array pipeline with key-extractor and reducer closures",
+          "operation": "implement a community-orchard cider-press scheduler grouping apple crates by cultivar closure and totaling bounded kilogram weights per press batch",
+          "output_kind": "sorted cultivar batch totals",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with typed Error enum and rollback guarantee",
+          "operation": "implement a stained-glass kiln-slumping log tracking glass-layer fuse steps with bounded ramp limits, error rollback on failed step, and copy isolation",
+          "output_kind": "updated slumping log or kiln error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with custom CodingKeys and JSONEncoder/JSONDecoder",
+          "operation": "implement a Codable alpine-avalanche beacon check-in roster mapping snake_case JSON skiers while enforcing unique transponder IDs and bounded battery percentages",
+          "output_kind": "decoded roster struct and round-trip JSON",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing pier, trawler, and error enums with fishery protocol",
+          "operation": "implement an ice-plant fish-unloading pier coordinator assigning trawlers to conveyor chutes by catch class while enforcing chute weight caps and ice stock",
+          "output_kind": "chute assignment receipt or pier error",
+          "difficulty": "hard"
+        }
+      ]
+    }
+  ]
+}

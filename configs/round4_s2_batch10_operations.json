@@ -1,0 +1,312 @@
+{
+  "schema_version": "round4.batch10_catalog.v1",
+  "description": "Round 4 §2 Batch 10 context-only proposal: 36 fresh small deterministic interfaces in 3 waves of 12 (same 12-slot category mix as Batch 9: 2 Generics, 2 Protocols, 2 Unicode, 2 Collections, 1 Optionals, 1 Foundation, 1 Multi-Type, 1 Deterministic Concurrency per wave) after the unchanged 1,680-row prefix (new IDs r4_q2_001681..r4_q2_001716).",
+  "waves": [
+    {
+      "wave": 1,
+      "track": "context_unit",
+      "operations": [
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic two-tier priority bin",
+          "operation": "Given supplied enum TierBinError: Error, Equatable (.capacityExceeded) in CONTEXT, implement struct TierTray<Item: Equatable> with failable init?(limit: Int) returning nil when limit < 1 or limit > 1_000, mutating func stash(_ item: Item, urgent: Bool) throws (throwing .capacityExceeded if total count == limit without mutating), mutating func takeNext() -> Item? (FIFO within urgent before normal), and var totalStored: Int",
+          "output_kind": "generic value-semantic two-tier FIFO tray with bounded capacity",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic monotonic peak tracker",
+          "operation": "Given supplied protocol PeakObserving in CONTEXT, implement struct HighWaterGauge<Value: Comparable> conforming to PeakObserving with init(), mutating func observe(_ reading: Value) -> Bool (recording the first reading or strictly greater readings and returning true iff a new peak was set), var peakValue: Value?, and var peakCount: Int",
+          "output_kind": "generic comparable peak tracker with deterministic update flag",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with associated Cost and quota filter",
+          "operation": "Given supplied protocol CargoUnit (associatedtype Cost: Comparable & AdditiveArithmetic, var cost: Cost { get }) in CONTEXT, implement struct QuotaSelector with init() and func pickPrefix<U: CargoUnit>(from units: [U], budget: U.Cost) -> [U] taking leading items while cumulative cost <= budget (costs and budget in 0...1_000_000)",
+          "output_kind": "associatedtype protocol consumer with bounded greedy prefix",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with default badge prefix extension",
+          "operation": "Given supplied protocol TagFormatter (func badge(for level: Int) -> String) and its supplied default extension returning \"L-\\(level)\" in CONTEXT, implement struct AlertBadge: TagFormatter with init(), func badge(for level: Int) -> String returning \"ALERT-\\(level)\" when level >= 50 else \"L-\\(level)\" (level in -1_000_000...1_000_000), and func formatBatch(_ levels: [Int]) -> [String]",
+          "output_kind": "concrete protocol conformer overriding supplied default extension",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "grapheme cluster string with edge trim width",
+          "operation": "Given supplied enum CropError: Error, Equatable (.negativeWidth) in CONTEXT, implement struct EdgeCropper with init() and func trimEdges(_ text: String, left: Int, right: Int) throws -> String throwing .negativeWidth if left < 0 || right < 0, returning \"\" if left + right >= text.count (using overflow-safe addition), else dropping left leading and right trailing extended grapheme clusters verbatim",
+          "output_kind": "Unicode grapheme-safe edge trimmer with overflow-free bounds",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "equals-delimited ASCII flag directive",
+          "operation": "Given supplied enum DirectiveError: Error, Equatable (.missingEquals, .blankName) in CONTEXT, implement struct FlagLineReader with init() and func splitDirective(_ line: String) throws -> (name: String, body: String) splitting on the first '=' only, preserving all whitespace verbatim, throwing .missingEquals if absent and .blankName if the substring before '=' is empty",
+          "output_kind": "strict first-delimiter directive splitter preserving whitespace",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ArraySlice with non-zero startIndex trimmed by predicate",
+          "operation": "Given supplied protocol SliceTrimming in CONTEXT, implement struct EdgeDropper: SliceTrimming with init(), func dropBorder(of slice: ArraySlice<Int>, while skip: (Int) -> Bool) -> [Int] removing leading and trailing elements matching skip without assuming startIndex == 0, and func midpointValue(of slice: ArraySlice<Int>) -> Int? returning nil when empty else slice[slice.index(slice.startIndex, offsetBy: slice.count / 2)]",
+          "output_kind": "ArraySlice offset-safe border trimmer and midpoint accessor",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "array of Int readings with run-length predicate",
+          "operation": "Given supplied protocol StreakMeasuring in CONTEXT, implement struct StreakScanner: StreakMeasuring with init(), func longestRun(in values: [Int], where holds: (Int) -> Bool) -> Int returning the maximum contiguous count satisfying holds, and func keepEvery(_ values: [Int], stride step: Int) -> [Int] returning [] when step < 1 else elements at 0, step, 2*step...",
+          "output_kind": "closure-driven contiguous streak and stride collection helper",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "value-semantic bounded meter with step",
+          "operation": "Given supplied enum MeterError: Error, Equatable (.outOfBounds) in CONTEXT, implement struct ClampDial with let low: Int, let high: Int, private(set) var reading: Int, failable init?(low: Int, high: Int, start: Int) requiring low <= start && start <= high (bounds in -1_000_000...1_000_000), and mutating func nudge(by delta: Int) throws -> Int throwing .outOfBounds without mutating if overflow or outside low...high",
+          "output_kind": "value-semantic bounded dial with rollback and overflow-safe step",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Foundation & Codable Interop",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "JSON UTF-8 payload for Codable badge",
+          "operation": "Given supplied enum PassDecodeError: Error, Equatable (.invalidUTF8, .invalidID, .emptyHolder) in CONTEXT, implement struct GatePass: Codable, Equatable (id: Int, holderName: String, active: Bool) with CodingKeys mapping holderName to \"holder_name\" and active to \"is_active\", plus static func loadPass(from json: String) throws -> GatePass validating id in 1...1_000_000 before !holderName.isEmpty",
+          "output_kind": "Codable struct with snake_case keys and ordered post-decode checks",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Multi-Type Domain Contexts",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "supplied DockOp enum, DockMove struct, and DockLog",
+          "operation": "Given supplied enum DockOp (.load, .unload), struct DockMove(seq: Int, op: DockOp, units: Int), and enum DockError: Error, Equatable (.badUnits, .duplicateSeq, .underflow) in CONTEXT, implement struct DockLedger with init(), mutating func applyMove(_ move: DockMove) throws validating units in 1...1_000_000 before duplicate seq before underflow on .unload with full rollback, exposing var stock: Int and var appliedCount: Int",
+          "output_kind": "multi-type domain inventory ledger with strict error precedence",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Deterministic Concurrency & Synchronization",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "NSLock-guarded bounded ticket issuer",
+          "operation": "Given supplied protocol TicketIssuing in CONTEXT, implement final class LockedIssuer: TicketIssuing guarded by NSLock with init(first: Int, last: Int) (bounds in 0...1_000_000), func dispense() -> Int? returning next ticket while <= last else nil, and func status() -> (nextTicket: Int, issuedCount: Int) verified under DispatchQueue.concurrentPerform",
+          "output_kind": "NSLock-synchronized ticket issuer with deterministic sum invariant",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "track": "context_unit",
+      "operations": [
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic fixed pair slot holder",
+          "operation": "Given supplied enum TwinError: Error, Equatable (.bothFull) in CONTEXT, implement struct TwinBay<Cargo: Equatable> with private(set) var primary: Cargo?, private(set) var secondary: Cargo?, init(), mutating func dock(_ item: Cargo) throws (filling primary then secondary, throwing .bothFull if both non-nil), mutating func flipBays(), and var filledSlots: Int",
+          "output_kind": "minimal generic two-slot value container with deterministic fill",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic closed span with containment",
+          "operation": "Given supplied protocol SpanChecking in CONTEXT, implement struct ClosedBand<T: Comparable>: SpanChecking with let lower: T, let upper: T, failable init?(lower: T, upper: T) returning nil when lower > upper, func pin(_ value: T) -> T clamping into lower...upper, and func intersects(_ other: ClosedBand<T>) -> Bool",
+          "output_kind": "generic closed-interval value struct with clamp and intersection",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with associated Key and Payload",
+          "operation": "Given supplied protocol SlotDirectory (associatedtype Key: Hashable, associatedtype Payload, func lookup(_ key: Key) -> Payload?, mutating func put(_ payload: Payload, for key: Key) -> Bool) in CONTEXT, implement struct CappedDirectory<Key: Hashable, Payload>: SlotDirectory with failable init?(maxKeys: Int) returning nil when maxKeys < 1 or maxKeys > 1_000, overwriting existing keys and returning false without mutating when inserting a new key at capacity",
+          "output_kind": "associatedtype protocol conformer with overwrite-vs-capacity rule",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with static neutral element and combine",
+          "operation": "Given supplied protocol MonoidItem (static var neutral: Self { get }, func joined(with other: Self) -> Self) and supplied struct GridDelta(dx: Int, dy: Int): Equatable in CONTEXT, implement struct DeltaReducer with init(), func foldAll<M: MonoidItem>(_ items: [M]) -> M returning M.neutral on empty arrays else left-folding joined(with:), and extension GridDelta: MonoidItem adding coordinates in -1_000_000...1_000_000",
+          "output_kind": "protocol static-neutral consumer and concrete conformance",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "UTF-8 string with grapheme byte cap",
+          "operation": "Given supplied protocol Utf8Slicing in CONTEXT, implement struct GraphemeByteSlicer: Utf8Slicing with init(), func measureText(_ text: String) -> (clusters: Int, scalars: Int, bytes: Int), and func takePrefix(_ text: String, maxUTF8Bytes: Int) -> String returning \"\" when maxUTF8Bytes <= 0 else the longest grapheme-cluster prefix whose UTF-8 byte count <= maxUTF8Bytes",
+          "output_kind": "grapheme-preserving UTF-8 byte budget slicer",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ASCII hex RGB color tag string",
+          "operation": "Given supplied enum HexColorError: Error, Equatable (.missingHash, .wrongLength, .badHexDigit) in CONTEXT, implement struct HexTintReader with init() and func decodeHexTint(_ raw: String) throws -> (red: Int, green: Int, blue: Int) requiring leading '#' followed by strictly 6 ASCII hex digits (0-9, a-f, A-F) with no whitespace, returning each channel in 0...255",
+          "output_kind": "strict ASCII hex RGB parser with typed error precedence",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ArraySlice with positive offset window sum",
+          "operation": "Given supplied enum SpanSumError: Error, Equatable (.invalidWidth) in CONTEXT, implement struct SliceWindowSums with init() and func rollingSums(of slice: ArraySlice<Int>, width: Int) throws -> [Int] throwing .invalidWidth when width < 1, returning [] when width > slice.count, else returning each contiguous window sum without assuming startIndex == 0 (elements in -1_000_000...1_000_000)",
+          "output_kind": "ArraySlice index-safe sliding window sum helper",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "array with stable two-bucket split and flip count",
+          "operation": "Given supplied protocol BucketSplitting in CONTEXT, implement struct StableSplitter: BucketSplitting with init(), func bisect<E>(_ items: [E], by keep: (E) -> Bool) -> (yes: [E], no: [E]) preserving input order in both buckets, and func countSwitches(_ nums: [Int], where flag: (Int) -> Bool) -> Int counting adjacent boolean changes",
+          "output_kind": "stable predicate splitter and adjacent switch counter",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "value-semantic optional slot register",
+          "operation": "Given supplied enum LatchError: Error, Equatable (.alreadySealed, .emptyLatch) in CONTEXT, implement struct SealLatch with init(), mutating func assign(_ code: Int) throws (setting code in -1_000_000...1_000_000 unless sealed, else throwing .alreadySealed), mutating func seal() throws -> Int (throwing .emptyLatch if unset, idempotent once sealed), and var isSealed: Bool",
+          "output_kind": "value-semantic one-way sealable integer latch with rollback",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Foundation & Codable Interop",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "JSON Data payload for Codable sensor reading",
+          "operation": "Given supplied enum BeaconError: Error, Equatable (.invalidUTF8, .badChannel, .badLevel) in CONTEXT, implement struct BeaconFrame: Codable, Equatable (channelId: Int, signalLevel: Int, label: String) with CodingKeys mapping channelId to \"channel_id\" and signalLevel to \"signal_level\", plus static func decodeFrame(from json: String) throws -> BeaconFrame checking channelId in 1...999 before signalLevel in 0...100",
+          "output_kind": "Codable struct with custom CodingKeys and ordered range checks",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Multi-Type Domain Contexts",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "supplied PermitStatus enum, PermitItem struct, and PermitDesk",
+          "operation": "Given supplied enum PermitStatus (.open, .closed), struct PermitItem(code: Int, title: String, status: PermitStatus), and enum PermitError: Error, Equatable (.emptyTitle, .duplicateCode, .notFound, .alreadyClosed) in CONTEXT, implement struct PermitDesk with init(), mutating func registerPermit(code: Int, title: String) throws (checking !title.isEmpty before duplicate code), mutating func closePermit(code: Int) throws (checking notFound before alreadyClosed), and var openCount: Int",
+          "output_kind": "multi-type permit registry with strict validation order and rollback",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Deterministic Concurrency & Synchronization",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "NSLock-guarded bounded credit pool",
+          "operation": "Given supplied protocol CreditPooling in CONTEXT, implement final class LockedPool: CreditPooling guarded by NSLock with init(initialCredits: Int) (in 0...1_000_000), func claimCredits(_ amount: Int) -> Bool (returning false if amount <= 0 or amount > remaining, else subtracting and returning true), and func remainingCredits() -> Int verified under DispatchQueue.concurrentPerform",
+          "output_kind": "NSLock-guarded credit pool with atomic conservation invariant",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "track": "context_unit",
+      "operations": [
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic fixed-capacity dedup rack",
+          "operation": "Given supplied enum RackCapError: Error, Equatable (.atCapacity, .alreadyPresent) in CONTEXT, implement struct UniqueRack<Item: Equatable> with failable init?(maxItems: Int) returning nil when maxItems < 1 or maxItems > 1_000, mutating func storeItem(_ item: Item) throws (checking atCapacity before alreadyPresent without mutating on throw), mutating func popFirst() -> Item?, and var itemCount: Int",
+          "output_kind": "generic value-semantic unique FIFO rack with strict error order",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Generics & Where Constraints",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "generic frequency ranker with tie-break",
+          "operation": "Given supplied enum TallyError: Error, Equatable (.nonPositiveDelta, .keyCapReached) in CONTEXT, implement struct VoteCounter<Key: Hashable & Comparable> with failable init?(maxKeys: Int) returning nil when maxKeys < 1 or maxKeys > 1_000, mutating func addVotes(for key: Key, delta: Int) throws (validating delta in 1...1_000_000 before maxKeys cap), and func topKey() -> Key? breaking ties by smallest key",
+          "output_kind": "generic keyed counter with failable init and smallest-key tie-break",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with associated Score and threshold partition",
+          "operation": "Given supplied protocol ScoredEntry (associatedtype Score: Comparable, var score: Score { get }) in CONTEXT, implement struct ThresholdDivider with init() and func partitionEntries<E: ScoredEntry>(_ entries: [E], at cutoff: E.Score) -> (passing: [E], failing: [E]) putting score >= cutoff in passing and preserving original order in both arrays",
+          "output_kind": "associatedtype protocol partitioner preserving relative order",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Protocols, Associated Types & Scope",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "protocol with supplied default rate extension",
+          "operation": "Given supplied protocol FeePolicy (func feeCents(for amount: Int) -> Int) and its supplied default extension returning 0 in CONTEXT, implement struct TieredFee: FeePolicy with init(), func feeCents(for amount: Int) -> Int returning 0 when amount <= 0, 50 when amount in 1...999, else 100 (amount in -1_000_000...1_000_000), and func totalFees(for amounts: [Int]) -> Int",
+          "output_kind": "concrete fee policy conformer overriding supplied default extension",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "grapheme cluster string with left-right padding",
+          "operation": "Given supplied enum PadError: Error, Equatable (.negativeTarget) in CONTEXT, implement struct ClusterPadder with init() and func padLeft(_ text: String, toClusters target: Int, with fill: Character) throws -> String throwing .negativeTarget if target < 0 or target > 10_000, returning text unchanged if text.count >= target, else prepending (target - text.count) copies of fill without splitting grapheme clusters",
+          "output_kind": "Unicode grapheme-cluster left padder with bounded target",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Unicode, String.Index & Parsing",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "pipe-delimited ASCII two-field record",
+          "operation": "Given supplied enum PipeError: Error, Equatable (.missingPipe, .extraPipe, .emptyLeft) in CONTEXT, implement struct PipePairReader with init() and func readPair(_ line: String) throws -> (left: String, right: String) rejecting lines with 0 pipes (.missingPipe) or >= 2 pipes (.extraPipe) or empty left (.emptyLeft), preserving all whitespace verbatim",
+          "output_kind": "strict single-pipe two-field parser preserving whitespace",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "ArraySlice prefix matching count and bounds",
+          "operation": "Given supplied protocol SlicePrefixing in CONTEXT, implement struct SlicePrefixCounter: SlicePrefixing with init(), func countLeading(in slice: ArraySlice<Int>, where ok: (Int) -> Bool) -> Int counting consecutive leading matches from slice.startIndex, and func mirroredPairSum(in slice: ArraySlice<Int>, offset: Int) -> Int? returning nil if offset < 0 or offset >= slice.count else slice[i] + slice[j] (elements in -1_000_000...1_000_000)",
+          "output_kind": "ArraySlice offset-safe leading counter and mirrored pair sum",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Collections, Slices & Closures",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "array of Int items deduplicated by key closure",
+          "operation": "Given supplied protocol KeyDeduplicating in CONTEXT, implement struct OrderPreservingDedup: KeyDeduplicating with init() and func uniqueFirst<Item, Key: Hashable>(_ items: [Item], by keyOf: (Item) -> Key) -> [Item] keeping only the first item for each distinct key while preserving input order",
+          "output_kind": "stable generic closure-keyed deduplicator",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "value-semantic bounded step accumulator",
+          "operation": "Given supplied enum StepCapError: Error, Equatable (.nonPositiveStep, .limitReached) in CONTEXT, implement struct QuotaMeter with let limit: Int, private(set) var used: Int, failable init?(limit: Int) returning nil when limit < 1 or limit > 1_000_000, mutating func consume(_ units: Int) throws -> Int (checking units > 0 before used + units <= limit using overflow-safe addition, rolling back on throw), and var remaining: Int",
+          "output_kind": "value-semantic quota meter with overflow-safe consume and rollback",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Foundation & Codable Interop",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "URLComponents query string builder and extractor",
+          "operation": "Given supplied enum QueryBuildError: Error, Equatable (.emptyHost, .badPort) in CONTEXT, implement struct EndpointFormatter with init() and func buildEndpoint(host: String, port: Int, params: [(String, String)]) throws -> String validating !host.isEmpty before port in 1...65_535, sorting params by key then value, and formatting via URLComponents with scheme \"https\"",
+          "output_kind": "Foundation URLComponents builder with deterministic sorted query items",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Multi-Type Domain Contexts",
+          "bucket": "ctx_decl_protocols_codable",
+          "input_structure": "supplied BoothState enum, BoothCell struct, and BoothGrid",
+          "operation": "Given supplied enum BoothState (.free, .held), struct BoothCell(row: Int, col: Int, state: BoothState): Equatable, and enum BoothGridError: Error, Equatable (.invalidCell, .alreadyHeld, .notHeld) in CONTEXT, implement struct BoothGrid with failable init?(rows: Int, cols: Int) returning nil when rows < 1 || rows > 20 || cols < 1 || cols > 20, mutating func reserveCell(row: Int, col: Int) throws (checking bounds before .alreadyHeld), mutating func freeCell(row: Int, col: Int) throws (checking bounds before .notHeld), and var heldCount: Int",
+          "output_kind": "multi-type bounded booth grid with strict bounds and rollback",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Deterministic Concurrency & Synchronization",
+          "bucket": "ctx_idioms_concurrency",
+          "input_structure": "NSLock-guarded event tally board",
+          "operation": "Given supplied protocol BoardCounting in CONTEXT, implement final class LockedTallyBoard: BoardCounting guarded by NSLock with init(), func recordHit(for bucket: Int) -> Int (adding 1 for bucket in 0...1_000 and returning updated count, returning -1 without mutating if out of range), and func grandTotal() -> Int verified under DispatchQueue.concurrentPerform",
+          "output_kind": "NSLock-guarded keyed tally board with deterministic concurrent total",
+          "difficulty": "medium"
+        }
+      ]
+    }
+  ]
+}

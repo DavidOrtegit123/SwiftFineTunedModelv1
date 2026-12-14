@@ -1,0 +1,66 @@
+{
+  "Parsing, Stacks & Tree Boundaries": {
+    "short ASCII string with a precisely defined tiny grammar": [
+      "extract the widths of cells in a pipe table row with doubled pipe escapes",
+      "return the first invalid field index in a semicolon list of two letter region codes with optional digit suffix",
+      "compute rendered line widths after tab stops and backspace controls",
+      "decode alternating literal and repeat blocks from a length prefixed label stream",
+      "collect distinct placeholder names in appearance order from dollar braces with escaped dollar signs",
+      "return the byte offsets of section headers outside fenced code blocks",
+      "parse compact seat reservations by row and flag the earliest duplicate seat",
+      "validate a sequence of nested color spans closed by matching color names",
+      "calculate the final column of a print head after absolute column and text commands",
+      "read a miniature musical bar and report which beat positions are tied into the next note"
+    ],
+    "small rooted ordered tree represented by a parent index array in node order": [
+      "find the depth at which the cumulative number of leaves first exceeds half the total",
+      "find every subtree whose leaves have a single shared color",
+      "list nodes whose sibling rank matches their depth",
+      "compute the number of consecutive single child ancestors immediately above each leaf",
+      "return the child index address of a given node starting from the root",
+      "count ordered sibling groups whose subtree sizes strictly increase",
+      "report the tree height after simultaneously removing all marked subtrees",
+      "find the first preorder node whose root path contains a third occurrence of its label",
+      "list nodes with exactly two grandchildren",
+      "return the nodes where leftmost and rightmost descendant leaves have different depths"
+    ]
+  },
+  "Boundary & Edge-Case Arrays/Strings": {
+    "small integer array of bounded readings": [
+      "find the earliest pivot at which the counts of strictly positive readings on both sides are equal",
+      "return the positions of readings strictly outside the range of the preceding three samples",
+      "identify all adjacent swaps that make the sequence alternate strictly up then down",
+      "compute the signed changes between successive nonempty runs of identical readings",
+      "find the first window whose middle reading is the unique median of five",
+      "list indices of all flat summits bounded by lower readings on both sides",
+      "report the number of recorded values that first occur at their own zero based index",
+      "return the indices of readings that set a new absolute magnitude record with opposite sign to the previous record",
+      "return the first index by which a fixed width rolling sum has been both below a lower limit and above an upper limit",
+      "list all cut positions where prefix and suffix have equal numbers of singleton values",
+      "count positions where deleting one reading removes exactly two adjacent descents",
+      "return lengths of maximal stretches that stay within a tolerance of their first reading using greedy left to right partitioning"
+    ],
+    "short arrays of lowercase ASCII labels": [
+      "return the shortest prefix length distinguishing each label from every other label including duplicates",
+      "find the first pair of adjacent labels differing by one leading character insertion",
+      "split a stream into maximal groups whose labels all end in the same two letters",
+      "list label indices whose last character starts the following label in a circular list",
+      "report labels whose first and last appearances surround exactly one other distinct label",
+      "list the labels that appear as strict interior substrings of the following label",
+      "return all boundaries where concatenating neighboring labels would introduce a triple letter across the join",
+      "detect the earliest label formed by interleaving the previous two equal length labels starting with the older one"
+    ]
+  },
+  "Graphs, Intervals & Scheduling Boundaries": {
+    "small undirected simple graph with numbered vertices and an edge list": [
+      "return vertices whose neighbors all have distinct degrees",
+      "count components that are stars with at least three leaves",
+      "list edges whose endpoints have exactly one common neighbor",
+      "identify vertices having a unique farthest reachable vertex other than themselves",
+      "find the smallest vertex whose closed neighborhood covers every edge",
+      "count connected components with more edges than vertices",
+      "list vertices at equal finite distance from three specified terminals",
+      "return the vertices whose deletion leaves exactly two isolated vertices"
+    ]
+  }
+}

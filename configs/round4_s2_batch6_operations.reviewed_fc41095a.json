@@ -1,0 +1,896 @@
+{
+  "schema_version": "round4.batch6_catalog.v1",
+  "description": "120 fresh algorithm-only Flash operations across 10 mixed waves of 12 (5 graph/interval/scheduling, 4 array/grid, 2 integer stack/event-stream, 1 bounded numeric per wave). Avoids parent arrays, ASCII/text validators, repeated templates, unbounded arithmetic, and ambiguous sentinels.",
+  "waves": [
+    {
+      "wave": 1,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "symmetric 0/1 adjacency matrix [[Int]] of size n x n with n in 0...10",
+          "operation": "count induced paths of length two whose middle vertex has strictly smaller degree than both endpoints",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "functional graph array nextNode [Int] of length n in 0...12 with entries in 0..<n",
+          "operation": "return sorted indices of vertices that lie strictly inside a directed cycle of length at least three",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted undirected edges [[Int]] as [u, v, w] with n in 0...10 and w in 1...50",
+          "operation": "find the smallest weight edge that belongs to at least one triangle whose other two edges are strictly heavier",
+          "output_kind": "optional_int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 half-open integer intervals [[Int]] as [start, end) in 0...60",
+          "operation": "compute total uncovered unit slots strictly between the earliest interval start and latest interval end",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 unit-duration jobs [[Int]] as [release, deadline] in 0...40",
+          "operation": "check whether every job can be assigned a distinct integer time slot within its inclusive release-to-deadline window",
+          "output_kind": "bool",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "return the earliest index whose prefix sum strictly exceeds every suffix sum starting strictly to its right",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "rectangular 0/1 binary grid [[Int]] of at most 8x8 cells",
+          "operation": "count cells holding one that have zero orthogonal neighbors holding one and at least two diagonal neighbors holding one",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "permutation [Int] of 0..<n with n in 0...16",
+          "operation": "list indices i where the element is larger than all elements before i and smaller than all elements after i",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "circular array [Int] of length n in 0...24 with values in 0...50, stride k in 1...12, and sample count m in 1...24",
+          "operation": "return [bestStartIndex, bestSum] for the length-m cyclic stride-k slice with maximum sum breaking ties by smallest starting index or empty array if empty",
+          "output_kind": "int_list",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of signed nonzero integer tags [Int] of length at most 40 where +k opens tag k and -k closes tag k",
+          "operation": "count well-formed top-level balanced blocks in a signed tag sequence or return nil if any mismatch or unclosed tag occurs",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer events [[Int]] as [time, delta] of length at most 32 with nondecreasing times in 0...100",
+          "operation": "return sorted timestamps where cumulative load crosses strictly above a positive threshold cap from at or below cap",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "unsigned 16-bit integer represented by UInt16",
+          "operation": "return bit positions where a one bit has an odd count of set bits strictly to its right",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "undirected graph vertex count n in 0...10 and edge pairs [[Int]]",
+          "operation": "return sorted vertex indices whose closed neighborhood contains every vertex in their connected component",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed graph vertex count n in 0...10 and directed edge pairs [[Int]]",
+          "operation": "count vertices having equal positive indegree and outdegree with zero self-loops",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted directed edges [[Int]] as [u, v, cost] with n in 0...10 and cost in 1...40",
+          "operation": "find minimum total cost of a two-edge directed path from source s to target t avoiding self-loops or return nil",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 closed integer intervals [[Int]] as [low, high] in 0...60",
+          "operation": "return sorted indices of intervals that are strictly contained inside at least one other interval",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 reservation triples [[Int]] as [start, end, seats] in 0...50 with seats in 1...20 and capacity cap",
+          "operation": "return earliest integer timestamp where total active reservation seats exceed capacity cap or nil if never exceeded",
+          "output_kind": "optional_int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "find length of longest contiguous segment where every adjacent pair has opposite parity and nonzero difference",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "rectangular integer matrix [[Int]] of at most 8x8 cells with values in -20...20",
+          "operation": "count rows whose row sum strictly exceeds the column sum of every column containing that row's maximum value",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "two sorted strictly increasing [Int] arrays each of length at most 20 with values in -50...50",
+          "operation": "count values present in exactly one of the two arrays whose nearest value in the other array is within distance d",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 nonnegative integers in 0...50 and window width k in 1...16",
+          "operation": "check whether every contiguous window of width k contains at least two distinct values",
+          "output_kind": "bool",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer stack commands [[Int]] as [opcode, arg] where 1 pushes arg, 2 pops, 3 adds top two",
+          "operation": "execute bounded integer stack program returning final top value or nil on underflow, invalid opcode, or empty final stack",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer stack commands [[Int]] as [opcode, arg] where 1 pushes arg, 2 duplicates top, 3 swaps top two, 4 pops",
+          "operation": "execute bounded stack machine and return maximum stack height reached or nil on underflow or invalid opcode",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "two nonnegative integers low and high with 0 <= low <= high <= 5000",
+          "operation": "count integers in inclusive range [low, high] whose binary representation contains no two adjacent zero bits",
+          "output_kind": "int",
+          "difficulty": "hard"
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "undirected graph adjacency list [[Int]] for n in 0...10 vertices",
+          "operation": "check whether every connected component of the graph is a complete clique",
+          "output_kind": "bool",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed acyclic graph vertex count n in 0...10 and directed edges [[Int]]",
+          "operation": "return sorted indices of vertices reachable from zero sources other than themselves and reaching zero sinks other than themselves",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted undirected edges [[Int]] as [u, v, w] with n in 0...10 and w in 1...50",
+          "operation": "return sorted indices of vertices whose incident edges all have strictly distinct positive weights and degree at least two",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "two sorted disjoint lists of closed integer intervals [[Int]] in 0...80 and threshold minOverlap in 1...20",
+          "operation": "return sorted index pairs [i, j] where interval i from the first list overlaps interval j from the second list by at least minOverlap units",
+          "output_kind": "int_pair_list",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 task durations [Int] in 1...20 and cooldown gap c in 0...5",
+          "operation": "compute minimum total finish time on two identical machines assigning tasks in given index order with per-machine cooldown",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "return earliest starting index of a length-three strictly geometric progression with integer ratio greater than one",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "square integer matrix [[Int]] of size n x n with n in 0...8 and entries in -20...20",
+          "operation": "compute sum of border ring elements minus sum of strictly interior elements for each concentric layer",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "permutation [Int] of 0..<n with n in 0...16",
+          "operation": "compute minimum number of disjoint cycles of length at least two plus fixed points equal to total cycle count",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 signed integers in -30...30",
+          "operation": "return count of distinct values appearing in every maximal contiguous subarray whose elements are all nonnegative",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer ledger deltas [Int] of length at most 32 in -20...20 and floor limit F in -100...0",
+          "operation": "simulate an undoable balance stream where zero pops the most recent nonzero delta returning final balance or nil if floor F is breached",
+          "output_kind": "optional_int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer packet arrivals [[Int]] as [time, size] of length at most 32 with times in 0...100",
+          "operation": "simulate a leaky bucket of fixed capacity and drain rate one per tick returning count of dropped packets",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "single integer n in 1...10000",
+          "operation": "return sorted proper divisors of n whose decimal digit sum is strictly even",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "undirected graph vertex count n in 0...10 and edge pairs [[Int]]",
+          "operation": "count induced four-cycles without chords (chordless squares) in the simple undirected graph",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed graph vertex count n in 0...10 and directed edge pairs [[Int]]",
+          "operation": "find lowest vertex index that can reach every other vertex via directed paths or return nil if none exists",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted grid [[Int]] of at most 6x6 positive cell entry costs in 1...20",
+          "operation": "compute minimum cost orthogonal path from top-left to bottom-right moving only right or down",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 closed integer intervals [[Int]] as [start, end] in 0...60",
+          "operation": "find integer point covered by the maximum number of intervals breaking ties by smallest point",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 fixed-window jobs [[Int]] as [start, end, crew] in 0...50 with crew in 1...10",
+          "operation": "compute minimum total crew members needed simultaneously at the peak instant across all half-open jobs",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "return sorted distinct values whose first and last index span has strictly odd length",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "rectangular 0/1 binary grid [[Int]] of at most 8x8 cells",
+          "operation": "compute perimeter of the largest four-connected island of ones breaking ties by smallest perimeter",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "two arrays of at most 24 integers each in -50...50",
+          "operation": "check whether the second array can be obtained from the first by reversing at most one contiguous subarray",
+          "output_kind": "bool",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "circular array [Int] of length at most 24 with values in -20...20",
+          "operation": "count positions where the element is strictly greater than both immediate cyclic neighbors",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of at most 32 integer signal amplitudes [Int] in 1...50",
+          "operation": "count pairs of indices (i, j) with i < j where every strictly intermediate element is strictly smaller than both endpoints",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer state transitions [[Int]] as [time, state] of length at most 32 with times in 0...100",
+          "operation": "compute total elapsed time spent in target state s up to horizon T rejecting unsorted timestamps with nil",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "unsigned 16-bit integer represented by UInt16",
+          "operation": "swap adjacent bit pairs (bit 2k with bit 2k+1 for k in 0...7) and return the resulting UInt16 value",
+          "output_kind": "int",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 5,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "symmetric 0/1 adjacency matrix [[Int]] of size n x n with n in 0...10",
+          "operation": "return sorted pairs [u, v] with u < v that are nonadjacent yet share at least two common neighbors",
+          "output_kind": "int_pair_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "functional graph array nextNode [Int] of length n in 0...12 with entries in 0..<n",
+          "operation": "for each vertex compute minimum number of directed steps to reach any cycle vertex",
+          "output_kind": "int_list",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted undirected edges [[Int]] as [u, v, w] with n in 0...10 and w in 1...50",
+          "operation": "check whether the minimum spanning tree weight is strictly smaller than every other spanning tree weight",
+          "output_kind": "bool",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 half-open integer intervals [[Int]] as [start, end) in 0...60",
+          "operation": "compute total length of regions covered by an odd number of intervals",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed acyclic graph vertex count n in 0...10 and prerequisite pairs [[Int]]",
+          "operation": "compute minimum number of parallel rounds required to complete all tasks when unbounded tasks with satisfied prerequisites run simultaneously or return nil if cyclic",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "compute minimum number of elements to remove from either end so remaining array sum is divisible by k",
+          "output_kind": "optional_int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "rectangular integer matrix [[Int]] of at most 8x8 cells with values in -20...20",
+          "operation": "count rows whose elements form a strictly unimodal sequence with at least one increase and one decrease",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "sorted nondecreasing [Int] array of length at most 32 with values in -50...50 and target delta d",
+          "operation": "count unique value pairs (a, b) with a < b and b - a == d present in the array",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "permutation [Int] of 0..<n with n in 0...16",
+          "operation": "compute the algebraic order of the permutation as the least common multiple of its disjoint cycle lengths",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of at most 32 positive integer crate weights [Int] in 1...50",
+          "operation": "push crates onto a LIFO stack repeatedly merging the top two whenever they have equal weight by summing them returning final stack bottom to top",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer checkpoint events [[Int]] as [op, value] where 1 appends value, 2 marks checkpoint, 3 rolls back to latest checkpoint",
+          "operation": "replay transactional checkpoint log returning final integer sequence or nil on rollback with no active checkpoint or invalid opcode",
+          "output_kind": "int_list",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "two integers n in 0...20 and k in 0...20",
+          "operation": "compute number of binary arrays of length n having exactly k ones and no two adjacent ones",
+          "output_kind": "int",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 6,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "undirected graph vertex count n in 0...10 and edge pairs [[Int]]",
+          "operation": "compute shortest cycle length (girth) in the undirected graph or return nil if acyclic",
+          "output_kind": "optional_int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed graph vertex count n in 0...10 and directed edge pairs [[Int]]",
+          "operation": "return sorted vertex indices that belong to at least one directed three-cycle (a -> b -> c -> a with distinct vertices)",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted undirected edges [[Int]] as [u, v, w] with n in 0...10 and w in 1...50",
+          "operation": "count vertices reachable from vertex zero within total shortest-path distance budget B",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 closed integer intervals [[Int]] as [start, end] in 0...60",
+          "operation": "count pairs of distinct intervals whose intersection has strictly positive length and neither interval contains the other",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 batch jobs [[Int]] as [arrival, duration] in 0...30",
+          "operation": "compute total idle time of a single non-preemptive shortest-job-first CPU between the first job arrival and final job completion",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "find maximum difference nums[j] - nums[i] with j - i >= 2 and nums[i] < nums[j] or return nil if no valid pair exists",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "rectangular 0/1 binary grid [[Int]] of at most 8x8 cells",
+          "operation": "compute side length of largest axis-aligned square subgrid whose entire border consists of ones",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "two sorted [Int] arrays of lengths at most 20 with values in -50...50 and positive rank k",
+          "operation": "return k-th smallest value across the multiset union of both sorted arrays or nil if k is out of range",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "circular array [Int] of length at most 24 with values in 0...20",
+          "operation": "check whether the circular array can be rotated to become nondecreasing",
+          "output_kind": "bool",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of at most 32 integers in 0...100",
+          "operation": "for each index compute the nearest strictly greater element to its left and right returning the sum of both values or zero when either side is absent",
+          "output_kind": "int_list",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer sensor readings [[Int]] as [time, value] of length at most 32 with strictly increasing times in 0...100",
+          "operation": "count alert bursts where value stays strictly above threshold T for at least duration D consecutive time units",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "unsigned 16-bit integer represented by UInt16",
+          "operation": "find minimum left bit rotation count in 0...15 that maximizes the resulting UInt16 value",
+          "output_kind": "int",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 7,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "undirected graph adjacency list [[Int]] for n in 0...10 vertices",
+          "operation": "count spanning-forest edges needed to connect all components minus excess cycle edges already present in the graph",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed graph vertex count n in 0...10 and directed edge pairs [[Int]]",
+          "operation": "count distinct pairs (u, v) with u != v where u can reach v and v can also reach u",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted directed edges [[Int]] as [u, v, w] with n in 0...10 and w in 1...40",
+          "operation": "return sorted indices of edges that cannot appear on any simple path from source s to target t",
+          "output_kind": "int_list",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 half-open integer intervals [[Int]] as [start, end) in 0...60",
+          "operation": "count distinct intervals whose removal strictly reduces the total integer length of the union",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 meeting intervals [[Int]] as [start, end] in 0...60 and integer break gap b in 0...10",
+          "operation": "compute maximum number of nonoverlapping meetings selectable when at least b time units must separate consecutive meetings",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "count indices where the sum of elements strictly before the index equals twice the sum of elements strictly after it",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "rectangular integer matrix [[Int]] of at most 8x8 cells with values in -20...20",
+          "operation": "return maximum sum over all 2x2 submatrices or nil if matrix has fewer than two rows or two columns",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "permutation [Int] of 0..<n with n in 0...16",
+          "operation": "return inverse permutation array where output[p[i]] equals i or empty array on invalid permutation",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers in 0...30 and positive integer budget m",
+          "operation": "compute maximum frequency of any single value achievable by incrementing elements at most m total times",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of at most 32 integer measurements [Int] in -50...50",
+          "operation": "repeatedly cancel adjacent pairs whose sum equals zero until stable returning the remaining array",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer queue events [[Int]] as [time, serviceDuration] of length at most 24 with nondecreasing times in 0...100",
+          "operation": "compute maximum waiting time experienced by any customer in a single-server FIFO queue",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "single nonnegative integer n in 0...10000 and base b in 2...16",
+          "operation": "check whether the base-b digit sequence of n is strictly palindromic",
+          "output_kind": "bool",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 8,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "symmetric 0/1 adjacency matrix [[Int]] of size n x n with n in 0...10",
+          "operation": "count triangles in the undirected graph whose three vertices all have identical degree",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "functional graph array nextNode [Int] of length n in 0...12 with entries in 0..<n",
+          "operation": "compute length of the longest directed cycle across all components of the functional graph",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted undirected edges [[Int]] as [u, v, w] with n in 0...10 and w in 1...50",
+          "operation": "return ordered vertex sequence along the lexicographically smallest shortest path from source s to target t or empty array if unreachable",
+          "output_kind": "int_list",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 closed integer intervals [[Int]] as [start, end] in 0...60",
+          "operation": "find maximum length of a chain of strictly nested closed intervals where each outer interval strictly encloses the inner one on both ends",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 shift blocks [[Int]] as [start, end] in 0...60 and required duration dur in 1...20",
+          "operation": "find earliest integer start time in 0...60 where a half-open block of length dur fits without overlapping any shift block or return nil",
+          "output_kind": "optional_int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "check whether there exists a nonempty prefix whose minimum strictly exceeds the remaining suffix maximum",
+          "output_kind": "bool",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "rectangular 0/1 binary grid [[Int]] of at most 8x8 cells",
+          "operation": "count zero cells whose Manhattan distance to the nearest one cell is strictly greater than threshold d",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "two arrays of at most 24 integers each in -50...50",
+          "operation": "return length of longest common contiguous subarray shared by both integer arrays",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "circular array [Int] of length at most 24 with values in -20...20",
+          "operation": "count cyclic rotations of the array whose first half sum strictly exceeds its second half sum for even length or return zero for odd length",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of at most 32 integer heights [Int] in 0...50",
+          "operation": "compute number of rounds until an array stabilizes when in each round every element strictly smaller than its immediate left neighbor is removed simultaneously",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer rate-limit request timestamps [Int] of length at most 32 in 0...200, window W, and limit L",
+          "operation": "simulate a sliding-window rate limiter returning sorted indices of accepted requests",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "single integer n in 1...10000",
+          "operation": "compute Euler totient count of positive integers up to n that are coprime to n",
+          "output_kind": "int",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 9,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "undirected graph vertex count n in 0...10 and edge pairs [[Int]]",
+          "operation": "check whether the graph is a valid single tree with zero self-loops and zero duplicate edges",
+          "output_kind": "bool",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed acyclic graph vertex count n in 0...10 and directed edges [[Int]]",
+          "operation": "compute length in edges of the longest directed path in the DAG or return nil if a cycle exists",
+          "output_kind": "optional_int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted grid [[Int]] of at most 6x6 integer heights in 0...50",
+          "operation": "compute minimum maximum-step-elevation-difference over all orthogonal paths from top-left to bottom-right",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 half-open integer intervals [[Int]] as [start, end) in 0...60",
+          "operation": "return sorted start points of maximal subintervals covered by at least k intervals",
+          "output_kind": "int_list",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 weighted tasks [[Int]] as [start, end, penalty] in 0...50",
+          "operation": "compute total penalty of tasks that overlap at least one strictly earlier-starting task",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "return sorted indices that are strictly greater than every element strictly to their right",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "square integer matrix [[Int]] of size n x n with n in 0...8 and entries in -20...20",
+          "operation": "check whether every anti-diagonal from top-right to bottom-left contains all equal values",
+          "output_kind": "bool",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "sorted nondecreasing [Int] array of length at most 32 with values in -50...50 and integer x",
+          "operation": "return inclusive [firstIndex, lastIndex] bounds of x in the sorted array or empty array if absent",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "permutation [Int] of 0..<n with n in 0...16",
+          "operation": "compute minimum adjacent swaps needed to sort the permutation into ascending order",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of signed nonzero integer tags [Int] of length at most 40 where +k opens tag k and -k closes tag k",
+          "operation": "return sorted tag identifiers k that appear properly nested inside at least one other open tag in a well-formed sequence or empty array if malformed",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer elevator requests [[Int]] as [arrivalTime, floor] of length at most 20 with floors in 0...20",
+          "operation": "compute total floor travel distance serving requests in arrival order starting at floor zero",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "unsigned 16-bit integer represented by UInt16",
+          "operation": "count distinct nonzero values producible by clearing exactly one set bit of the input",
+          "output_kind": "int",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 10,
+      "operations": [
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "undirected graph adjacency list [[Int]] for n in 0...10 vertices",
+          "operation": "return sorted vertex indices whose open neighborhood contains zero edges between any two of its neighbors",
+          "output_kind": "int_list",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "directed graph vertex count n in 0...10 and directed edge pairs [[Int]]",
+          "operation": "check whether the directed graph is a tournament containing exactly one directed edge between every distinct vertex pair",
+          "output_kind": "bool",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "weighted undirected edges [[Int]] as [u, v, w] with n in 0...10 and w in 1...50",
+          "operation": "find edge index whose removal causes the largest finite increase in shortest-path distance from vertex zero to vertex n minus one breaking ties by smallest index or return nil",
+          "output_kind": "optional_int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 closed integer intervals [[Int]] as [start, end] in 0...60",
+          "operation": "compute sum of lengths of all pairwise intersections between distinct intervals",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Graphs, Intervals & Scheduling Boundaries",
+          "input_structure": "array of at most 16 battery charging intervals [[Int]] as [start, end, rate] in 0...40 with rate in 1...10",
+          "operation": "compute total energy delivered across nonoverlapping union taking maximum rate during overlapping intervals",
+          "output_kind": "int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "array of at most 32 integers each in -50...50",
+          "operation": "compute length of longest contiguous subarray whose elements are strictly convex (second differences all strictly positive)",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "rectangular 0/1 binary grid [[Int]] of at most 8x8 cells",
+          "operation": "return count of rows and columns combined that become all zeros after flipping every cell whose four orthogonal neighbors are all ones",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "two arrays of at most 24 integers each in -50...50",
+          "operation": "return sorted common elements occurring in both arrays with multiplicity equal to the minimum count in each",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Boundary & Edge-Case Arrays/Strings",
+          "input_structure": "circular array [Int] of length at most 24 with values in 0...30 and positive target sum S",
+          "operation": "find minimum length of a nonempty cyclic contiguous subarray whose sum is at least S or return nil",
+          "output_kind": "optional_int",
+          "difficulty": "hard"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of deque command pairs [[Int]] as [op, val] where 1 pushes front, 2 pushes back, 3 pops front, 4 pops back",
+          "operation": "simulate bounded integer deque commands returning remaining elements front to back or nil on empty pop or unknown command",
+          "output_kind": "int_list",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Parsing, Stacks & Tree Boundaries",
+          "input_structure": "array of integer cache requests [Int] of length at most 32 in 0...20 and positive cache capacity cap in 1...8",
+          "operation": "simulate deterministic FIFO page replacement returning total count of cache misses",
+          "output_kind": "int",
+          "difficulty": "medium"
+        },
+        {
+          "category": "Numeric, Bitwise & Combinatorial Boundaries",
+          "input_structure": "two integers a and b in 1...5000",
+          "operation": "return count of steps taken by the Euclidean GCD algorithm before remainder reaches zero",
+          "output_kind": "int",
+          "difficulty": "medium"
+        }
+      ]
+    }
+  ]
+}

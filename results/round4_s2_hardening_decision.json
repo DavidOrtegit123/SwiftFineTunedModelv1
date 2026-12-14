@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-12",
+  "context_decision_sha256": "818f46e58a1a94b3d240423c1b568a5d96e16216e4f97a9f9a7877578699c45c",
+  "hardening_manifest_sha256": "eed28da401903998e2db08d78d334ac7acdc1916b80e19552fb09fad32447c9b",
+  "probe_evidence_sha256": "ba5ea307b0c1c2ca6179d8e3e7cac5cbd02918f1401fbdfda804e78bd35e5f2d",
+  "changes": [
+    {
+      "id": "r4_q2_000922",
+      "family_id": "fam_839798fff51b30f5",
+      "source_sha256": "735dd0038156a80d53e56523f7659e3ccfff7325d995af1f4f10c8434dbeaa12",
+      "prior": "quarantine",
+      "decision": "exclude",
+      "reason": "Int.max multiplied by 2 overflows in the first component before two equal products can cancel. The exact self-cross is zero."
+    },
+    {
+      "id": "r4_q2_001063",
+      "family_id": "fam_70554f9ff3869b0a",
+      "source_sha256": "117ad379077d523d5dd07716ac7622cdd8eabfc3005b8653fff19f8e4d23cf23",
+      "prior": "eligible",
+      "decision": "exclude",
+      "reason": "The first win adds three to Int.max before validation reaches the unknown team in the second match. The required error is never thrown."
+    }
+  ],
+  "context_exclusions_only": {
+    "families": 208,
+    "rows": 233,
+    "excluded_families": 148,
+    "quarantined_families": 19,
+    "eligible": {
+      "algo_unit": 72,
+      "context_unit": 48
+    },
+    "deficits": {
+      "algo_unit": 28,
+      "context_unit": 52
+    },
+    "track_minimum_met": false
+  },
+  "conservative": {
+    "families": 197,
+    "rows": 221,
+    "excluded_families": 148,
+    "quarantined_families": 30,
+    "eligible": {
+      "algo_unit": 72,
+      "context_unit": 37
+    },
+    "deficits": {
+      "algo_unit": 28,
+      "context_unit": 63
+    },
+    "track_minimum_met": false
+  },
+  "surviving_context_members_sha256": "7c5a3ff8cebc09b6ac1d52810cbecd8d3fb51da6957747a4eeb11cceec4e0fa2",
+  "surviving_context_families_sha256": "0cd2f54e0b549d0bd07028be88aae0af2911f2239ac51e6cfeb4e341dcfb939d"
+}

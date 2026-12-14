@@ -1,0 +1,511 @@
+{
+  "schema_version": "round4.batch7_catalog.v1",
+  "track": "context_unit",
+  "waves": [
+    {
+      "wave": 1,
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Key and Entry plus conforming struct",
+          "operation": "implement a museum audio-guide station registry conforming to an exhibit directory protocol that binds room codes to audio track identifiers and resolves fallback language tracks",
+          "output_kind": "resolved track identifier or typed lookup error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Signal and State plus mutating transition struct",
+          "operation": "implement a railway turnout interlocking controller conforming to a signal-switch protocol that validates aspect changes against locked route segments before flipping points",
+          "output_kind": "updated switch state or interlocking error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Payload and Receipt plus conforming dispatcher struct",
+          "operation": "implement a theatre stage-lighting cue desk conforming to a cue-board protocol that advances numbered dimmer scenes and records blackout overrides in sequence",
+          "output_kind": "cue receipt struct or sequence error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Tag and Equatable Item parameters",
+          "operation": "implement a generic herbarium specimen drawer storing labeled botanical sheets with tag-based shelf lookup, duplicate-accession rejection, and sorted label listing",
+          "output_kind": "boolean/optional lookup and sorted specimen list",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Comparable Priority and Hashable ID parameters",
+          "operation": "implement a generic observatory dome observation queue that admits sky targets with unique catalog IDs and pops the highest-priority clear-sky target with FIFO tie-breaking",
+          "output_kind": "optional target entry and queue count",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing berth, vessel, and error enums with harbor protocol",
+          "operation": "implement a maritime harbor berth allocator assigning incoming vessels to draft-compatible docks while enforcing tugboat escort requirements and berth occupancy",
+          "output_kind": "berth assignment struct or harbor error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with custom CodingKeys and JSONEncoder/JSONDecoder round-trip",
+          "operation": "implement a Codable pottery kiln firing schedule decoding named ramp-hold stages from snake_case JSON keys while rejecting non-monotonic target temperatures",
+          "output_kind": "decoded schedule struct and round-trip JSON",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with typed Error enum and explicit init",
+          "operation": "implement a sourdough bakery proofing ledger tracking dough batch stages from bulk fermentation through cold retard with strict stage-order transitions and copy isolation",
+          "output_kind": "mutated ledger value or proofing error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "immutable value struct with failable init and typed validation error",
+          "operation": "implement an apiary hive inspection record validating brood frame counts, queen sighting flags, and mite-check codes with deterministic error precedence",
+          "output_kind": "validated inspection summary or typed error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct wrapping array pipeline with caller-supplied predicate and transform closures",
+          "operation": "implement an orchestra rehearsal section roster that partitions musicians by instrument family closure, selects principal seats by seniority closure, and formats call sheets",
+          "output_kind": "dictionary of ordered seat assignments",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct operating on ArraySlice windows with reducer closure",
+          "operation": "implement a ski-lift gondola cabin batcher grouping queued skiers from an ArraySlice into fixed-capacity cabins using a caller-supplied group-size closure without splitting parties",
+          "output_kind": "array of cabin passenger lists",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct with pre-existing token enum parsing grapheme-safe Strings",
+          "operation": "implement a library call-number badge formatter that truncates multi-scalar accented author surnames to an exact grapheme cluster width and appends a validated shelf code",
+          "output_kind": "formatted badge string or typed format error",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Ticket and Outcome plus conforming struct",
+          "operation": "implement a ferry vehicle-deck loader conforming to a deck-manifest protocol that places cars and vans into numbered lanes while respecting per-lane length budgets",
+          "output_kind": "lane placement ticket or deck capacity error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Badge and Zone plus conforming struct",
+          "operation": "implement a botanical conservatory climate-zone gatekeeper conforming to an access protocol that validates visitor pass tiers against humidity-sensitive glasshouse rooms",
+          "output_kind": "entry decision enum or pass error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Reel and Cue plus mutating conforming struct",
+          "operation": "implement a cinema projection booth reel changer conforming to a reel-deck protocol that queues feature reels in strictly ascending reel index and tracks splice markers",
+          "output_kind": "active reel cue or projection error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Station and Equatable Bike parameters",
+          "operation": "implement a generic bicycle-share dock rack tracking numbered dock slots with checkout, return-to-empty-slot, and maintenance-lock operations",
+          "output_kind": "slot status enum or dock error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable LotID and Comparable Vintage parameters",
+          "operation": "implement a generic vineyard barrel cellar catalog indexing wine lots by barrel ID and returning oldest-vintage lots first with lexical ID tie-breaking",
+          "output_kind": "ordered barrel lot list",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing tank, species, and alert types with aquarium protocol",
+          "operation": "implement a public aquarium quarantine tank manager assigning fish transfers across saltwater and freshwater habitats while rejecting salinity mismatches and overcrowded tanks",
+          "output_kind": "transfer confirmation or habitat error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable enum and struct with explicit discriminator and JSON round-trip",
+          "operation": "implement a Codable radio broadcast program log decoding segment kinds (news, music, stationBreak) from a `segment_type` field with duration-second bounds validation",
+          "output_kind": "decoded broadcast log and encoded JSON",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with snapshot rollback and typed error enum",
+          "operation": "implement a darkroom print-exposure strip controller storing discrete aperture-stop steps and test-strip notes with pure value-type branching and undo-to-baseline",
+          "output_kind": "strip configuration value or exposure error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "struct with optional resolution and typed diagnostic enum",
+          "operation": "implement a postal zip-zone parcel router resolving destination depots from optional forwarding overrides before falling back to primary postcode prefixes",
+          "output_kind": "resolved depot code or routing error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct combining two sorted arrays via key-extractor and tie-break closures",
+          "operation": "implement a chess club Swiss-round pairing matcher that pairs registered players from rating-sorted slices while honoring a caller-supplied prior-opponent exclusion closure",
+          "output_kind": "array of player pairs and optional bye player",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct filtering and folding tagged records with closure hooks",
+          "operation": "implement an arcade cabinet token tally aggregating play-session records per machine using caller-provided bonus-rule closures and returning top-earning cabinet IDs",
+          "output_kind": "sorted cabinet summary array",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct parsing structured label strings using Character arrays",
+          "operation": "implement a greenhouse seed-tray tag parser extracting Latin genus, cultivar epithet, and tray number from pipe-delimited Unicode strings while normalizing extra spaces",
+          "output_kind": "parsed seed-tray struct or tag syntax error",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Pattern and Beacon plus conforming struct",
+          "operation": "implement a coastal lighthouse lamp-and-foghorn controller conforming to a navigation-aid protocol that switches flash patterns by visibility grade and logs lamp faults",
+          "output_kind": "active beacon state or fault error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype PressJob and InkPlate plus conforming struct",
+          "operation": "implement a letterpress printshop job scheduler conforming to a press-queue protocol that batches print runs sharing identical ink colors to minimize washup cycles",
+          "output_kind": "ordered print batch plan",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Card and TurnResult plus mutating struct",
+          "operation": "implement a subway turnstile faregate controller conforming to a transit-gate protocol that validates tap-in/tap-out sequences and flags incomplete journeys",
+          "output_kind": "turnstile gate outcome enum or fare error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Room and Equatable Tool parameters",
+          "operation": "implement a generic makerspace tool crib checkout board tracking borrowed tools per workshop bay with max-per-member checkout caps and overdue tagging",
+          "output_kind": "checkout status and sorted borrower list",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Comparable Level and Hashable SensorID parameters",
+          "operation": "implement a generic weather-balloon telemetry ring keeping the latest reading per sensor ID and querying sensors whose level meets a caller threshold",
+          "output_kind": "sorted matching sensor IDs",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing stall, vendor, and permit types with market protocol",
+          "operation": "implement a farmers-market stall coordinator assigning seasonal growers to electricity-equipped or standard booths while preventing adjacent duplicate-produce conflicts",
+          "output_kind": "stall roster or assignment error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with custom init(from:) validation and JSON round-trip",
+          "operation": "implement a Codable alpine trailhead permit manifest decoding hiker group sizes and camp-zone codes while rejecting permits exceeding zone daily quotas",
+          "output_kind": "decoded permit manifest and JSON output",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with mutating methods and typed error enum",
+          "operation": "implement a vinyl record pressing-plant stamper inventory tracking pressing counts against retirement limits and enforcing matrix-code uniqueness across value copies",
+          "output_kind": "updated stamper count or inventory error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "struct with optional field merging and typed conflict error",
+          "operation": "implement a bookbinding restoration dossier merging optional paper-grade, stitch-style, and cover-cloth amendments while rejecting contradictory archival seals",
+          "output_kind": "merged dossier struct or conflict error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct processing ArraySlice batches with throwing transform closure",
+          "operation": "implement a community seed-library packet distributor scanning an ArraySlice of requests through a throwing eligibility closure and separating fulfilled packets from waitlisted ones",
+          "output_kind": "partitioned fulfilled and waitlisted arrays",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct grouping ordered items with caller key and comparator closures",
+          "operation": "implement a bird-banding field-station sighting consolidator merging consecutive banded-bird captures by species closure and selecting the longest wing-chord summary per flock",
+          "output_kind": "array of per-flock summary structs",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct scanning grapheme clusters with pre-existing markup enum",
+          "operation": "implement a museum wall-placard caption linter splitting Unicode lines by grapheme count, rejecting forbidden control scalars, and returning clean wrapped caption lines",
+          "output_kind": "array of wrapped caption strings or lint error",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Parcel and Locker plus conforming struct",
+          "operation": "implement a neighborhood parcel-locker bank conforming to a locker-bay protocol that assigns small, medium, or large compartments with automatic upsizing when exact bays are full",
+          "output_kind": "assigned locker code or locker-full error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Chime and Schedule plus conforming struct",
+          "operation": "implement a civic clock-tower carillon controller conforming to a bell-schedule protocol that resolves quarter-hour melody patterns and suppresses chimes during quiet hours",
+          "output_kind": "selected chime sequence or schedule error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Sample and Assay plus mutating struct",
+          "operation": "implement a geological core-sample archive conforming to a core-box protocol that logs borehole depth intervals in meters without overlapping intervals for the same drill hole",
+          "output_kind": "archived core receipt or overlap error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Channel and Equatable Frame parameters",
+          "operation": "implement a generic ham-radio repeater net check-in roster recording callsigns per channel with relay-status toggles and alphabetical roll-call export",
+          "output_kind": "roll-call array and active count",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Shelf and Comparable Code parameters",
+          "operation": "implement a generic apothecary herb-jar cabinet organizing labeled jars across shelves with move-jar validation and sorted inventory projection",
+          "output_kind": "cabinet snapshot or shelf error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing aircraft, hangar, and clearance types with airfield protocol",
+          "operation": "implement a glider-airfield hangar bay dispatcher assigning sailplanes to wingspan-compatible bays while enforcing tow-order priority and maintenance lockouts",
+          "output_kind": "bay assignment struct or airfield error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with default fallback values and JSON round-trip",
+          "operation": "implement a Codable botanical seed-catalog order form decoding packet quantities and optional gift-note fields while rejecting empty item lists or out-of-range quantities",
+          "output_kind": "decoded order struct and round-trip JSON",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with typed Error enum and state machine",
+          "operation": "implement a tea-ceremony utensil caddy tracker managing clean, in-use, and drying states for numbered bowls with strict transition validation and copy-safe branching",
+          "output_kind": "updated caddy state or utensil error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "struct resolving optional nested settings with typed error enum",
+          "operation": "implement a model-railroad timetable resolver looking up station dwell minutes from optional express overrides, branch defaults, and line fallbacks with bounds checking",
+          "output_kind": "resolved dwell minutes or timetable error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct running sliding windows on ArraySlice with predicate closure",
+          "operation": "implement a tidal-gauge harbor watch scanner inspecting an ArraySlice of hourly tide readings with a caller-provided safety predicate to report contiguous safe-crossing windows",
+          "output_kind": "array of start/length window summaries",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct indexing records by closure-extracted key with merge closure",
+          "operation": "implement a neighborhood tool-library donation consolidator grouping donated hardware items by category closure and combining duplicate model quantities with a caller cap closure",
+          "output_kind": "sorted array of consolidated donation entries",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct parsing Unicode tag pairs using Character iteration",
+          "operation": "implement a botanical herbarium barcode-label encoder normalizing accented collector initials into canonical uppercase ASCII-safe codes while preserving grapheme-counted display names",
+          "output_kind": "encoded label struct or validation error",
+          "difficulty": "medium"
+        }
+      ]
+    },
+    {
+      "wave": 5,
+      "operations": [
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Ballot and Tally plus conforming struct",
+          "operation": "implement a cooperative housing board ballot counter conforming to a voting-box protocol that validates member IDs against a voter roll and rejects duplicate ballots",
+          "output_kind": "certified tally summary or ballot error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Instrument and Calibration plus conforming struct",
+          "operation": "implement a luthier string-workshop repair bench conforming to a bench-ticket protocol that tracks acoustic instrument setup milestones and requires humidity check signoff",
+          "output_kind": "bench milestone receipt or ticket error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Protocols, Associated Types & Scope",
+          "input_structure": "protocol with associatedtype Slide and Tray plus mutating conforming struct",
+          "operation": "implement a pathology slide-carousel indexer conforming to a tray-loader protocol that places barcoded glass slides into numbered slots and rejects duplicate barcodes",
+          "output_kind": "slot placement summary or tray error",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Hashable Key and Equatable Badge parameters",
+          "operation": "implement a generic alpine mountain-hut bunk register storing guest check-ins per bunk room with room capacity enforcement and deterministic room-by-room manifest export",
+          "output_kind": "bunk manifest and vacancy count",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Generics & Where Constraints",
+          "input_structure": "generic struct with Comparable Rank and Hashable Token parameters",
+          "operation": "implement a generic choral audition callback board storing ranked vocalist tokens with top-k extraction and explicit rank-tie ordering by token description",
+          "output_kind": "ranked callback array",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Multi-Type Domain Contexts",
+          "input_structure": "pre-existing exhibit, crate, and courier types with loan protocol",
+          "operation": "implement a travelling museum-loan crate dispatcher matching fragile artwork crates to climate-controlled couriers while enforcing insurance-tier limits and customs seals",
+          "output_kind": "dispatch manifest or loan error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_decl_protocols_codable",
+          "category": "Foundation & Codable Interop",
+          "input_structure": "Codable structs with nested enum statuses and JSON round-trip",
+          "operation": "implement a Codable municipal tree-planting work-order decoding species codes, street block numbers, and watering-status enums while rejecting empty block lists",
+          "output_kind": "decoded work-order struct and encoded JSON",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "value-semantic struct with typed error enum and pure transitions",
+          "operation": "implement a watchmaker mainspring service-card ledger recording cleaning, oiling, and regulation checkpoints with strict prerequisite enforcement and value-type isolation",
+          "output_kind": "updated service card or checkpoint error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Optionals, Typed Errors & Value Semantics",
+          "input_structure": "struct validating optional recipe substitutions with typed error enum",
+          "operation": "implement a dye-house yarn-lot recipe balancer resolving optional mordant substitutions and enforcing non-empty fiber-lot codes with deterministic error precedence",
+          "output_kind": "resolved dye recipe struct or balance error",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct partitioning ArraySlice entries with classifier closure",
+          "operation": "implement a river-ferry freight manifest splitter dividing an ArraySlice of cargo crates into priority tiers via a caller classifier closure while preserving arrival order per tier",
+          "output_kind": "ordered tier-to-crates dictionary",
+          "difficulty": "medium"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Collections, Slices & Closures",
+          "input_structure": "struct evaluating sequence rules via predicate and score closures",
+          "operation": "implement a community garden plot-renewal evaluator scoring gardener applications with a caller-provided attendance closure and selecting top plots up to a fixed cap",
+          "output_kind": "selected plot IDs and waitlisted IDs",
+          "difficulty": "hard"
+        },
+        {
+          "bucket": "ctx_idioms_concurrency",
+          "category": "Unicode, String.Index & Parsing",
+          "input_structure": "struct parsing Unicode metadata headers with Character scanning",
+          "operation": "implement a sheet-music archival header parser extracting composer, opus tag, and key signature from semicolon-separated Unicode lines while rejecting missing fields",
+          "output_kind": "parsed archival header struct or parse error",
+          "difficulty": "medium"
+        }
+      ]
+    }
+  ]
+}
