@@ -14,7 +14,8 @@ Hard invariants (any violation stops the build):
   holdout families are held back from `rl_problems.jsonl`. Train and holdout share zero `family_id`s.
 * **Held-out evaluation.** `data_gen.dedup.HeldOutDedup` (fails closed on missing eval files) and detector v2
   (`verify_pins()` + `load_frozen_prep()`, frozen spec) on every SFT and RL row; any contamination or any detector
-  restriction other than `none` stops the build. Verdict-resolved false positives are not accepted here.
+  restriction other than `none` stops the build. Only --reuse-checkpoint10-verdicts can resolve
+  detector-only hits on unchanged, paired checkpoint 10 records from kept families.
 * **SFT masking.** `scripts.colab_phase2_sft.tokenize_sft_examples` on 100% of SFT rows (thinking off): the prompt
   tokens must be an exact prefix of the full conversation and every row must fit `max_seq_len`.
 * **RL markers.** Tests and context never mention a repository pass-marker prefix, and assembling each
@@ -22,7 +23,7 @@ Hard invariants (any violation stops the build):
 
     uv run --offline --with torch --with transformers python -m data_gen.round4_dataset_builder \\
         --sft A_sft.jsonl --sft B_sft.jsonl --rl A_rl.jsonl --rl B_rl.jsonl \\
-        [--holdout-families families.json] --out-dir OUT [--dry-run]
+        [--reuse-checkpoint10-verdicts] [--holdout-families families.json] --out-dir OUT [--dry-run]
     uv run --offline python -m data_gen.round4_dataset_builder --launcher-check
 """
 from __future__ import annotations
@@ -40,7 +41,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILDER_VERSION = "r4-dataset-builder-v1"
+BUILDER_VERSION = "r4-dataset-builder-v2"
 TOKENIZER_DIR = ROOT / "checkpoints/release/bf16"
 MAX_SEQ_LEN = 2048
 OUTPUT_FILES = ("sft_train.jsonl", "sft_val.jsonl", "rl_problems.jsonl")
@@ -192,26 +193,94 @@ def heldout_dedup_violations(sft: list[dict], rl: list[dict], dedup=None) -> tup
     return v, info
 
 
-def detector_v2_violations(sft: list[dict], rl: list[dict]) -> tuple[list[str], dict]:
-    """Detector v2 with the frozen preparation; restriction must be `none` on every row. Pin or spec drift stops."""
+# Bind fields outside the normalized detector key too (system text, training flags, etc.).
+SNAPSHOT_PREFIXES = (
+    "checkpoint6_snapshot/r4_continuation_reconciled",
+    "checkpoint6_snapshot/r4_pilot_reconciled",
+    "checkpoint7_stage1_snapshot/r4_batch7",
+    "checkpoint8_snapshot/r4_batch8",
+    "checkpoint9_snapshot/r4_batch9",
+)
+SNAPSHOT_SHA256 = "5afec4eb46fab5cac967ccead97655af4172922a260a1b48babc8b4312a48b19"
+
+
+def _review_inputs():
+    """Call only after detector.verify_pins() verifies checkpoint 10, including both review files."""
+    from data_gen.round4_detector_variants import CP10
+    basis = json.loads((CP10 / "round4_screen.json").read_text())
+    verdicts = json.loads((CP10 / "round4_screen_review.json").read_text())["reviews"]
+    originals = {}
+    digest = hashlib.sha256()
+    for prefix in SNAPSHOT_PREFIXES:
+        for kind in ("sft", "rl"):
+            raw = (CP10.parent / f"{prefix}_{kind}.jsonl").read_bytes()
+            digest.update(raw)
+            for line in raw.splitlines():
+                row = json.loads(line)
+                originals[row["id"], kind] = row
+    if digest.hexdigest() != SNAPSHOT_SHA256:
+        raise BuildError(["checkpoint 6–9 snapshot changed"])
+    return basis, verdicts, originals
+
+
+def _strict_review(current: list[dict], inputs: dict, basis: dict, verdicts: list[dict],
+                   originals: dict) -> tuple[list[str], dict]:
+    from data_gen import round4_detector_v2 as D
+    families = basis["families"]
+    known = {r["id"] for r in basis["rows"]}
+    selected = {r["id"] for r in current if r["id"] in known or r["family"] in families}
+    v = []
+    for rid in sorted(selected):
+        for kind in ("sft", "rl"):
+            key = rid, kind
+            if key not in inputs or key not in originals or jsonl_bytes([inputs[key]]) != jsonl_bytes([originals[key]]):
+                v.append(f"{kind} {rid}: missing or changed checkpoint 10 record")
+    reviewed = [r for r in current if r["id"] in selected]
+    kept = {f for f, status in families.items() if status["after_review"] == "kept"}
+    for fam in sorted({r["family"] for r in reviewed} - kept):
+        v.append(f"{fam}: family not kept at checkpoint 10")
+    relevant = [x for x in verdicts if x["id"] in selected]
+    result = D.resolve_verdicts(relevant, basis["rows"], reviewed, kept)
+    if result["problems"] or result["open"] or result["unique_keys"] != len(relevant):
+        v.append(f"checkpoint 10 verdicts missing, invalid or ambiguous: {result}")
+    return v, result
+
+
+def detector_v2_violations(sft: list[dict], rl: list[dict], *, reuse_checkpoint10_verdicts=False) -> tuple[list[str], dict]:
+    """Always screen both views. Reuse only pinned false-positive verdicts on request."""
     from data_gen import round4_detector_v2 as D
     from data_gen import round4_overlap_screen as scr
     from data_gen.round4_v3_exposure_audit import normalize_export_row
     pins = D.verify_pins()
     prep, spec = D.load_frozen_prep()
     deny = scr.build_denylist(scr.load_adjudication(), scr.load_reviews())
-    v, states = [], Counter()
+    v, states, current, inputs = [], Counter(), [], {}
     for kind, rows in (("sft", sft), ("rl", rl)):
         for i, r in enumerate(rows):
             ck = normalize_export_row(r, split="sft_train" if kind == "sft" else "rl_problems",
                                       row_index=i)["content_key"]
             res = scr.classify_record(scr.r4_content(r), ck, r["family_id"], deny, {}, prep)
             states[res["restriction"]] += 1
-            if res["restriction"] != "none":
-                v.append(f"{kind} {r['id']}: detector v2 restriction {res['restriction']} "
-                         f"{sorted(D.blocking(res['hits']))}")
-    return v, {"version": D.DETECTOR_VERSION, "spec_sha256": spec["spec_sha256"], "pins": pins,
-               "restrictions": dict(states)}
+            current.append({"id": r["id"], "family": r["family_id"], "split": kind, "content_key": ck, **res})
+            inputs[r["id"], kind] = r
+    info = {"version": D.DETECTOR_VERSION, "spec_sha256": spec["spec_sha256"], "pins": pins,
+            "restrictions": dict(states), "reuse_checkpoint10_verdicts": reuse_checkpoint10_verdicts}
+    resolved = set()
+    if reuse_checkpoint10_verdicts:
+        issues, resolution = _strict_review(current, inputs, *_review_inputs())
+        v.extend(issues)
+        info.update(snapshot_sha256=SNAPSHOT_SHA256, verdict_resolution=resolution)
+        resolved = set(map(tuple, resolution["resolved"]))
+    for row in current:
+        if row["restriction"] == "none":
+            continue
+        tasks = sorted(D.blocking(row["hits"]))
+        if (row["restriction"] == "needs_review" and tasks
+                and {reason["layer"] for reason in row["reasons"]} == {"detector"}
+                and all((row["id"], task) in resolved for task in tasks)):
+            continue
+        v.append(f"{row['split']} {row['id']}: detector v2 restriction {row['restriction']} {tasks}")
+    return v, info
 
 
 # ---------------------------------------------------------------- SFT prefix and RL marker readiness
@@ -368,7 +437,7 @@ def check_out_dir(out_dir: Path, repo: Path = ROOT) -> list[str]:
 
 
 def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout_path: Path | None = None,
-          dry_run: bool = False, screens: Screens | None = None) -> dict:
+          dry_run: bool = False, reuse_checkpoint10_verdicts: bool = False, screens: Screens | None = None) -> dict:
     """Validate everything, then (unless dry-run) write the three data files and the manifest. Any violation stops
     before anything is written."""
     if screens is None:
@@ -395,7 +464,10 @@ def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout
     v += sv
     dv, dedup_info = screens.dedup(sft, rl)
     v += dv
-    tv, det_info = screens.detector(sft, rl)
+    if reuse_checkpoint10_verdicts:
+        tv, det_info = detector_v2_violations(sft, rl, reuse_checkpoint10_verdicts=True)
+    else:
+        tv, det_info = screens.detector(sft, rl)
     v += tv
     pv, tokens = screens.sft_prefix(sft)
     v += pv
@@ -434,7 +506,8 @@ def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout
         "context_quality_mix": {"sft_train": _mix(splits["sft_train"], "context_quality"),
                                 "rl_problems": _mix(splits["rl_train"], "context_quality")},
         "invariants": {"schema": True, "train_only_never_holdout": True, "whole_family_separation": True,
-                       "heldout_dedup_clean": True, "detector_v2_none": True, "sft_prefix_exact": True,
+                       "heldout_dedup_clean": True, "detector_v2_no_unresolved": True,
+                       "detector_v2_none": not (set(det_info.get("restrictions", {})) - {"none"}), "sft_prefix_exact": True,
                        "rl_marker_ready": True, "launcher_imports_bundled": True},
         "heldout_dedup": dedup_info, "detector_v2": det_info, "sft_tokenizer": screens.tokenizer_info,
         "launcher": launch, "sealed_split_or_lock_modified": False,
@@ -459,6 +532,8 @@ def main() -> None:
     ap.add_argument("--sft", type=Path, action="append", default=[], help="SFT JSONL input (repeatable)")
     ap.add_argument("--rl", type=Path, action="append", default=[], help="RL JSONL input (repeatable)")
     ap.add_argument("--holdout-families", type=Path, default=None)
+    ap.add_argument("--reuse-checkpoint10-verdicts", action="store_true",
+                    help="allow strictly matched reviewed false positives on kept checkpoint 10 pairs")
     ap.add_argument("--out-dir", type=Path)
     ap.add_argument("--dry-run", action="store_true", help="validate and write only dataset_manifest.json")
     ap.add_argument("--launcher-check", action="store_true", help="only check the Colab launcher bundle")
@@ -471,7 +546,8 @@ def main() -> None:
         return
     if a.out_dir is None:
         ap.error("--out-dir is required")
-    man = build(a.sft, a.rl, a.out_dir, holdout_path=a.holdout_families, dry_run=a.dry_run)
+    man = build(a.sft, a.rl, a.out_dir, holdout_path=a.holdout_families, dry_run=a.dry_run,
+                reuse_checkpoint10_verdicts=a.reuse_checkpoint10_verdicts)
     print(json.dumps({k: man[k] for k in ("dry_run", "outputs", "totals", "track_mix")}, indent=1))
 
 

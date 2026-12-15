@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from data_gen import round4_dataset_builder as B
 
@@ -82,6 +83,72 @@ class BuilderCase(unittest.TestCase):
             B.build(s, r, out, holdout_path=h, screens=kw.pop("scr", screens()), **kw)
         self.assertFalse(out.exists(), "a refused build must write nothing")
         return cm.exception.violations
+
+
+class VerdictReuseTests(BuilderCase):
+    def setUp(self):
+        super().setUp()
+        from data_gen import round4_detector_v2 as D, round4_overlap_screen as scr
+        from data_gen.round4_v3_exposure_audit import normalize_export_row
+
+        self.s = sft_row("a", "fam", train_only=True)
+        self.r = rl_row("a", "fam", train_only=True)
+        self.hit = {"task": "task", "signals": {"S_sig": True}}
+        self.result = {"restriction": "needs_review", "hits": [self.hit], "reasons": [{"layer": "detector"}]}
+        self.reviews = [{"id": "a", "task": "task", "family": "fam", "verdict": "false_positive", "uncertain": False}]
+        self.status = {"after_review": "kept"}
+        rows = []
+        for kind, split, row in [("sft", "sft_train", self.s), ("rl", "rl_problems", self.r)]:
+            ck = normalize_export_row(row, split=split, row_index=0)["content_key"]
+            rows.append({"id": "a", "family": "fam", "split": kind, "content_key": ck, "hits": [self.hit]})
+        self.basis = {"families": {"fam": self.status}, "rows": rows}
+        originals = {("a", "sft"): self.s.copy(), ("a", "rl"): self.r.copy()}
+        for module, attr, value in [
+            (B, "_review_inputs", (self.basis, self.reviews, originals)),
+            (D, "verify_pins", {}), (D, "load_frozen_prep", ({}, {"spec_sha256": "spec"})),
+            (scr, "load_adjudication", []), (scr, "load_reviews", []), (scr, "build_denylist", {}),
+            (scr, "classify_record", self.result),
+        ]:
+            self.enterContext(patch.object(module, attr, return_value=value))
+
+    def test_default_refuses_and_opt_in_reports_raw_hits(self):
+        self.refused([self.s], [self.r], scr=screens(detector=B.detector_v2_violations))
+        s, r, _ = self.inputs([self.s], [self.r])
+        m = B.build(s, r, self.tmp / "out", screens=screens(), reuse_checkpoint10_verdicts=True, dry_run=True)
+        self.assertFalse(m["invariants"]["detector_v2_none"])
+        self.assertTrue(m["invariants"]["detector_v2_no_unresolved"])
+        self.assertEqual(m["detector_v2"]["verdict_resolution"]["resolved"], [["a", "task"]])
+
+    def test_changed_metadata_or_missing_view(self):
+        for r in ([], [self.r | {"train_only": False}], [self.r | {"family_id": "other"}],
+                  [self.r | {"tests": "changed"}]):
+            self.refused([self.s], r, reuse_checkpoint10_verdicts=True)
+
+    def test_prior_blocks_apply_even_without_hits(self):
+        self.result.update(restriction="none", hits=[], reasons=[])
+        for status in ("quarantined", "excluded", "blocked_v3_exposure"):
+            self.status["after_review"] = status
+            self.refused([self.s], [self.r], reuse_checkpoint10_verdicts=True)
+
+    def test_no_override_of_other_layers_or_dedup(self):
+        self.result["reasons"].append({"layer": "denylist_key"})
+        self.refused([self.s], [self.r], reuse_checkpoint10_verdicts=True)
+        self.result["reasons"].pop()
+        self.refused([self.s], [self.r], reuse_checkpoint10_verdicts=True,
+                     scr=screens(dedup=lambda *_: (["dedup"], {})))
+
+    def test_missing_duplicate_uncertain_and_mismatched_verdict(self):
+        v = self.reviews[0]
+        for reviews in ([], [v, v], [v | {"uncertain": True}], [v | {"family": "other"}]):
+            self.reviews[:] = reviews
+            self.refused([self.s], [self.r], reuse_checkpoint10_verdicts=True)
+
+    def test_unreviewed_new_task_or_external_hit(self):
+        self.result["hits"] = [self.hit, self.hit | {"task": "new"}]
+        self.refused([self.s], [self.r], reuse_checkpoint10_verdicts=True)
+        self.result["hits"] = [self.hit]
+        self.refused([self.s | {"id": "b", "family_id": "ext"}],
+                     [self.r | {"id": "b", "family_id": "ext"}], reuse_checkpoint10_verdicts=True)
 
 
 class SplitInvariantTests(BuilderCase):
