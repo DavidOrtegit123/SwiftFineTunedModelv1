@@ -1,0 +1,479 @@
+"""Round 4 A100 training dataset builder and preflight validator (offline, $0, fail closed).
+
+Assembles explicit, already-cleared JSONL inputs into the three files the Colab trainers read
+(`sft_train.jsonl`, `sft_val.jsonl`, `rl_problems.jsonl`) plus `dataset_manifest.json`. It never clears a row: it
+re-checks every invariant and stops, writing nothing, on any violation.
+
+Hard invariants (any violation stops the build):
+
+* **Schema.** Every row has a non-empty string `id`, `family_id`, `source`, `system`, `user`, a bool `train_only`
+  and, if present, a bool `holdout_eligible`. SFT rows have a non-empty `assistant`. RL rows are `unit_assert`
+  (non-empty `tests`) or `multipl_e` (a `problem` object). Ids are unique per kind.
+* **Holdout.** Rows whose family is in the optional holdout list go to `sft_val.jsonl`; a `train_only=True` or
+  `holdout_eligible=False` row in such a family stops the build, as does a listed family with no SFT row. RL rows of
+  holdout families are held back from `rl_problems.jsonl`. Train and holdout share zero `family_id`s.
+* **Held-out evaluation.** `data_gen.dedup.HeldOutDedup` (fails closed on missing eval files) and detector v2
+  (`verify_pins()` + `load_frozen_prep()`, frozen spec) on every SFT and RL row; any contamination or any detector
+  restriction other than `none` stops the build. Verdict-resolved false positives are not accepted here.
+* **SFT masking.** `scripts.colab_phase2_sft.tokenize_sft_examples` on 100% of SFT rows (thinking off): the prompt
+  tokens must be an exact prefix of the full conversation and every row must fit `max_seq_len`.
+* **RL markers.** Tests and context never mention a repository pass-marker prefix, and assembling each
+  `unit_assert` row with a fresh per-job secret marker yields exactly one marker, printed on a fresh line last.
+
+    uv run --offline --with torch --with transformers python -m data_gen.round4_dataset_builder \\
+        --sft A_sft.jsonl --sft B_sft.jsonl --rl A_rl.jsonl --rl B_rl.jsonl \\
+        [--holdout-families families.json] --out-dir OUT [--dry-run]
+    uv run --offline python -m data_gen.round4_dataset_builder --launcher-check
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import contextlib
+import hashlib
+import io
+import json
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILDER_VERSION = "r4-dataset-builder-v1"
+TOKENIZER_DIR = ROOT / "checkpoints/release/bf16"
+MAX_SEQ_LEN = 2048
+OUTPUT_FILES = ("sft_train.jsonl", "sft_val.jsonl", "rl_problems.jsonl")
+MANIFEST_NAME = "dataset_manifest.json"
+# Locations a build may never write into: frozen evaluation data, frozen configs and locks, released checkpoints.
+FORBIDDEN_OUT = ("data/eval", "configs", "checkpoints")
+RL_KINDS = ("unit_assert", "multipl_e")
+# Accepted `pass_marker` metadata: the GRPO reward always draws a fresh per-job marker and ignores this field.
+PASS_MARKER_FIELD_VALUES = ("per_job_secret_v2", "__SWIFT_UNIT_PASS__")
+LAUNCHER_ENTRYPOINTS = ("scripts/colab_phase2_sft.py", "scripts/colab_phase3_grpo.py", "scripts/colab_soup_sweep.py",
+                        "scripts/colab_scale_run_all.py", "scripts/colab_r4_smoke_profile.py")
+LOCAL_PACKAGES = ("scripts", "eval", "data_gen")
+SUBPROCESS_MODULE_RE = re.compile(r"(?:scripts|eval|data_gen)(?:\.[A-Za-z_]\w*)+")
+SUBPROCESS_PATH_RE = re.compile(r"(?:scripts|eval|data_gen)/[\w/]+\.py")
+
+
+class BuildError(SystemExit):
+    """Fail-closed stop; carries every violation found."""
+
+    def __init__(self, violations: list[str]):
+        self.violations = violations
+        shown = "\n  ".join(violations[:50])
+        more = f"\n  … {len(violations) - 50} more" if len(violations) > 50 else ""
+        super().__init__(f"round4 dataset build refused ({len(violations)} violations):\n  {shown}{more}")
+
+
+def sha256_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def jsonl_bytes(rows: list[dict]) -> bytes:
+    return "".join(json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n" for r in rows).encode("utf-8")
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    rows = []
+    for k, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise BuildError([f"{path}:{k + 1}: invalid JSON ({e.msg})"])
+        if not isinstance(r, dict):
+            raise BuildError([f"{path}:{k + 1}: row is not an object"])
+        rows.append(r)
+    return rows
+
+
+def load_holdout_families(path: Path | None) -> list[str]:
+    """A JSON list of family ids, a JSON object with `family_ids`, or one id per line."""
+    if path is None:
+        return []
+    text = path.read_text(encoding="utf-8")
+    try:
+        obj = json.loads(text)
+        ids = obj["family_ids"] if isinstance(obj, dict) else obj
+    except json.JSONDecodeError:
+        ids = [x.strip() for x in text.splitlines() if x.strip() and not x.lstrip().startswith("#")]
+    if not isinstance(ids, list) or not all(isinstance(x, str) and x for x in ids):
+        raise BuildError([f"{path}: holdout family list must be non-empty strings"])
+    if len(set(ids)) != len(ids):
+        raise BuildError([f"{path}: duplicate holdout family ids"])
+    return sorted(ids)
+
+
+# ---------------------------------------------------------------- schema and holdout invariants
+
+def _nonempty_str(r: dict, k: str) -> bool:
+    return isinstance(r.get(k), str) and bool(r[k].strip())
+
+
+def check_schema(sft: list[dict], rl: list[dict]) -> list[str]:
+    v: list[str] = []
+    for kind, rows in (("sft", sft), ("rl", rl)):
+        ids = Counter(r.get("id") for r in rows)
+        v += [f"{kind}: duplicate id {i!r} x{c}" for i, c in ids.items() if c > 1]
+        for r in rows:
+            rid = r.get("id")
+            for k in ("id", "family_id", "source", "system", "user"):
+                if not _nonempty_str(r, k):
+                    v.append(f"{kind} {rid}: missing or empty {k!r}")
+            if not isinstance(r.get("train_only"), bool):
+                v.append(f"{kind} {rid}: 'train_only' must be a bool")
+            if "holdout_eligible" in r and not isinstance(r["holdout_eligible"], bool):
+                v.append(f"{kind} {rid}: 'holdout_eligible' must be a bool")
+            if r.get("train_only") is True and r.get("holdout_eligible") is True:
+                v.append(f"{kind} {rid}: train_only=True with holdout_eligible=True")
+            if not isinstance(r.get("context", ""), str):
+                v.append(f"{kind} {rid}: 'context' must be a string")
+            if kind == "sft" and not _nonempty_str(r, "assistant"):
+                v.append(f"sft {rid}: missing or empty 'assistant'")
+            if kind == "rl":
+                if r.get("kind") not in RL_KINDS:
+                    v.append(f"rl {rid}: kind {r.get('kind')!r} not in {RL_KINDS}")
+                elif r["kind"] == "unit_assert" and not _nonempty_str(r, "tests"):
+                    v.append(f"rl {rid}: unit_assert without tests")
+                elif r["kind"] == "multipl_e" and not isinstance(r.get("problem"), dict):
+                    v.append(f"rl {rid}: multipl_e without a problem object")
+                if "pass_marker" in r and r["pass_marker"] not in PASS_MARKER_FIELD_VALUES:
+                    v.append(f"rl {rid}: unexpected pass_marker field {r['pass_marker']!r}")
+    return v
+
+
+def holdout_eligible(r: dict) -> bool:
+    return r.get("train_only") is False and r.get("holdout_eligible", True) is True
+
+
+def assign_splits(sft: list[dict], rl: list[dict], holdout: list[str]) -> tuple[dict, list[str]]:
+    """Whole-family split. Returns ({sft_train, sft_val, rl_train, rl_held_back}, violations)."""
+    hold = set(holdout)
+    v: list[str] = []
+    sft_fams = {r["family_id"] for r in sft}
+    v += [f"holdout family {f} has no SFT row" for f in sorted(hold - sft_fams)]
+    for kind, rows in (("sft", sft), ("rl", rl)):
+        for r in rows:
+            if r["family_id"] in hold and not holdout_eligible(r):
+                v.append(f"{kind} {r['id']}: train_only/holdout-ineligible row in holdout family {r['family_id']}")
+    out = {"sft_train": [r for r in sft if r["family_id"] not in hold],
+           "sft_val": [r for r in sft if r["family_id"] in hold],
+           "rl_train": [r for r in rl if r["family_id"] not in hold],
+           "rl_held_back": [r for r in rl if r["family_id"] in hold]}
+    train_fams = {r["family_id"] for r in out["sft_train"] + out["rl_train"]}
+    val_fams = {r["family_id"] for r in out["sft_val"] + out["rl_held_back"]}
+    v += [f"family {f} on both sides of the split" for f in sorted(train_fams & val_fams)]
+    if any(not holdout_eligible(r) for r in out["sft_val"] + out["rl_held_back"]):
+        v.append("train_only row reached the holdout side")
+    return out, v
+
+
+# ---------------------------------------------------------------- held-out evaluation screens
+
+def _dedup_text(r: dict) -> tuple[str, str, str, str]:
+    return r.get("user", ""), r.get("assistant", ""), r.get("context", ""), r.get("tests", "")
+
+
+def heldout_dedup_violations(sft: list[dict], rl: list[dict], dedup=None) -> tuple[list[str], dict]:
+    from data_gen.dedup import HeldOutDedup
+    dd = dedup or HeldOutDedup()
+    v = []
+    for kind, rows in (("sft", sft), ("rl", rl)):
+        for r in rows:
+            u, a, c, t = _dedup_text(r)
+            hit, why = dd.check(u, a, context=c, tests=t)
+            if hit:
+                v.append(f"{kind} {r['id']}: held-out dedup {why}")
+    info = {"eval_sources_sha256": getattr(dd, "source_hashes", {}),
+            "eval_source_counts": getattr(dd, "source_counts", {})}
+    return v, info
+
+
+def detector_v2_violations(sft: list[dict], rl: list[dict]) -> tuple[list[str], dict]:
+    """Detector v2 with the frozen preparation; restriction must be `none` on every row. Pin or spec drift stops."""
+    from data_gen import round4_detector_v2 as D
+    from data_gen import round4_overlap_screen as scr
+    from data_gen.round4_v3_exposure_audit import normalize_export_row
+    pins = D.verify_pins()
+    prep, spec = D.load_frozen_prep()
+    deny = scr.build_denylist(scr.load_adjudication(), scr.load_reviews())
+    v, states = [], Counter()
+    for kind, rows in (("sft", sft), ("rl", rl)):
+        for i, r in enumerate(rows):
+            ck = normalize_export_row(r, split="sft_train" if kind == "sft" else "rl_problems",
+                                      row_index=i)["content_key"]
+            res = scr.classify_record(scr.r4_content(r), ck, r["family_id"], deny, {}, prep)
+            states[res["restriction"]] += 1
+            if res["restriction"] != "none":
+                v.append(f"{kind} {r['id']}: detector v2 restriction {res['restriction']} "
+                         f"{sorted(D.blocking(res['hits']))}")
+    return v, {"version": D.DETECTOR_VERSION, "spec_sha256": spec["spec_sha256"], "pins": pins,
+               "restrictions": dict(states)}
+
+
+# ---------------------------------------------------------------- SFT prefix and RL marker readiness
+
+def load_tokenizer(tokenizer_dir: Path = TOKENIZER_DIR):
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(str(tokenizer_dir), local_files_only=True)
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    return tok
+
+
+def sft_prefix_violations(rows: list[dict], tokenizer, max_seq_len: int = MAX_SEQ_LEN,
+                          tokenize: Callable | None = None) -> tuple[list[str], dict[str, dict]]:
+    """Run the trainer's own `tokenize_sft_examples` on each row (thinking off). A shifted prompt boundary
+    (ValueError) or a row the trainer would silently skip (too long or empty) is a violation."""
+    if tokenize is None:
+        from scripts.colab_phase2_sft import tokenize_sft_examples as tokenize
+    v, per = [], {}
+    for r in rows:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                out = tokenize([r], tokenizer, thinking="off", max_seq_len=max_seq_len)
+        except ValueError as e:
+            v.append(f"sft {r['id']}: chat-template prefix mismatch ({e})")
+            continue
+        if len(out) != 1:
+            v.append(f"sft {r['id']}: skipped by the trainer (longer than {max_seq_len} tokens or empty answer)")
+            continue
+        ids, labels = out[0]
+        per[r["id"]] = {"total_tokens": len(ids), "supervised_tokens": sum(1 for x in labels if x != -100)}
+    return v, per
+
+
+def rl_marker_violations(rows: list[dict]) -> list[str]:
+    from eval.benchmarks import MARKER_PREFIXES, code_mentions_marker, new_pass_marker
+    from scripts.colab_phase1_data import assemble_unit_test_swift
+    v = []
+    for r in rows:
+        for k in ("tests", "context", "user", "system"):
+            if code_mentions_marker(str(r.get(k) or "")):
+                v.append(f"rl {r['id']}: {k} mentions a pass-marker prefix {MARKER_PREFIXES}")
+        if r.get("kind") != "unit_assert":
+            continue
+        marker = new_pass_marker("__SWIFT_UNIT_PASS")
+        src = assemble_unit_test_swift("", r["tests"], context=r.get("context", ""), marker=marker)
+        if src.count(marker) != 1 or not src.rstrip("\n").endswith(f'print("\\n{marker}")'):
+            v.append(f"rl {r['id']}: per-job marker is not printed exactly once, last, on a fresh line")
+    return v
+
+
+# ---------------------------------------------------------------- launcher import check
+
+def _local_imports(path: Path, repo: Path) -> set[str]:
+    """Repo-relative files a script imports from the local packages (module level and inside functions)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    mods: set[str] = set()
+    out: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):  # subprocess `-m pkg.mod` / script paths
+            s = node.value.strip()
+            if SUBPROCESS_MODULE_RE.fullmatch(s):
+                mods.add(s)
+            elif SUBPROCESS_PATH_RE.fullmatch(s) and (repo / s).is_file():
+                out.add(s)
+        if isinstance(node, ast.Import):
+            mods.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            mods.add(node.module)
+            mods.update(f"{node.module}.{a.name}" for a in node.names)
+    for m in mods:
+        parts = m.split(".")
+        if parts[0] not in LOCAL_PACKAGES:
+            continue
+        for k in range(1, len(parts) + 1):
+            base = repo.joinpath(*parts[:k])
+            if base.with_suffix(".py").is_file():
+                out.add(str(base.with_suffix(".py").relative_to(repo)))
+            init = base / "__init__.py"
+            if init.is_file():
+                out.add(str(init.relative_to(repo)))
+    return out
+
+
+def launcher_import_check(entrypoints: tuple[str, ...] = LAUNCHER_ENTRYPOINTS, repo: Path = ROOT,
+                          members: list[str] | None = None) -> dict:
+    """Every local module reachable from each entry point (transitively) is inside the launcher archive."""
+    if members is None:
+        from scripts.make_phase_launcher import bundle_members
+        members = bundle_members(repo=repo)
+    have = set(members)
+    seen: set[str] = set()
+    todo = [e for e in entrypoints]
+    missing: dict[str, list[str]] = {}
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        p = repo / rel
+        if not p.is_file():
+            missing.setdefault(rel, []).append("<file not found>")
+            continue
+        for dep in sorted(_local_imports(p, repo)):
+            if dep not in have:
+                missing.setdefault(rel, []).append(dep)
+            todo.append(dep)
+    absent = [e for e in entrypoints if e not in have]
+    return {"entrypoints": list(entrypoints), "modules_checked": sorted(seen), "missing": missing,
+            "entrypoints_not_bundled": absent, "ok": not missing and not absent}
+
+
+# ---------------------------------------------------------------- build
+
+@dataclass
+class Screens:
+    """Injectable screens (tests replace the heavy ones; the CLI always uses the real ones)."""
+    dedup: Callable[[list[dict], list[dict]], tuple[list[str], dict]] = heldout_dedup_violations
+    detector: Callable[[list[dict], list[dict]], tuple[list[str], dict]] = detector_v2_violations
+    sft_prefix: Callable[[list[dict]], tuple[list[str], dict]] | None = None
+    launcher: Callable[[], dict] = launcher_import_check
+    tokenizer_info: dict = field(default_factory=dict)
+
+
+def real_sft_prefix(tokenizer_dir: Path = TOKENIZER_DIR, max_seq_len: int = MAX_SEQ_LEN):
+    tok = load_tokenizer(tokenizer_dir)
+    info = {"tokenizer": str(tokenizer_dir.relative_to(ROOT)) if tokenizer_dir.is_relative_to(ROOT)
+            else str(tokenizer_dir),
+            "tokenizer_json_sha256": sha256_bytes((tokenizer_dir / "tokenizer.json").read_bytes()),
+            "max_seq_len": max_seq_len, "thinking": "off"}
+    return (lambda rows: sft_prefix_violations(rows, tok, max_seq_len)), info
+
+
+def _counts(rows: list[dict], tokens: dict[str, dict] | None = None) -> dict:
+    out: dict[str, Any] = {"rows": len(rows), "families": len({r["family_id"] for r in rows})}
+    if tokens is not None:
+        out["total_tokens"] = sum(tokens[r["id"]]["total_tokens"] for r in rows if r["id"] in tokens)
+        out["supervised_tokens"] = sum(tokens[r["id"]]["supervised_tokens"] for r in rows if r["id"] in tokens)
+    return out
+
+
+def _mix(rows: list[dict], key: str) -> dict:
+    return dict(sorted(Counter(str(r.get(key, "<absent>")) for r in rows).items()))
+
+
+def check_out_dir(out_dir: Path, repo: Path = ROOT) -> list[str]:
+    o = out_dir.resolve()
+    v = []
+    for bad in FORBIDDEN_OUT:
+        b = (repo / bad).resolve()
+        if o == b or b in o.parents:
+            v.append(f"out dir {out_dir} is inside protected {bad}/")
+    return v
+
+
+def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout_path: Path | None = None,
+          dry_run: bool = False, screens: Screens | None = None) -> dict:
+    """Validate everything, then (unless dry-run) write the three data files and the manifest. Any violation stops
+    before anything is written."""
+    if screens is None:
+        screens = Screens()
+    if screens.sft_prefix is None:
+        screens.sft_prefix, screens.tokenizer_info = real_sft_prefix()
+    v = check_out_dir(out_dir)
+    if not sft_paths:
+        v.append("no SFT input")
+    if not rl_paths:
+        v.append("no RL input")
+    for p in sft_paths + rl_paths + ([holdout_path] if holdout_path else []):
+        if not p.is_file():
+            v.append(f"input missing: {p}")
+    if v:
+        raise BuildError(v)
+    sft = [r for p in sft_paths for r in read_jsonl(p)]
+    rl = [r for p in rl_paths for r in read_jsonl(p)]
+    holdout = load_holdout_families(holdout_path)
+    v = check_schema(sft, rl)
+    if v:
+        raise BuildError(v)  # later checks index fields the schema guarantees
+    splits, sv = assign_splits(sft, rl, holdout)
+    v += sv
+    dv, dedup_info = screens.dedup(sft, rl)
+    v += dv
+    tv, det_info = screens.detector(sft, rl)
+    v += tv
+    pv, tokens = screens.sft_prefix(sft)
+    v += pv
+    v += rl_marker_violations(rl)
+    launch = screens.launcher()
+    if not launch["ok"]:
+        v.append(f"launcher bundle misses imports: {launch['missing']} {launch['entrypoints_not_bundled']}")
+    if not splits["sft_train"] or not splits["rl_train"]:
+        v.append("empty sft_train or rl_problems")
+    if v:
+        raise BuildError(v)
+
+    files = {"sft_train.jsonl": splits["sft_train"], "sft_val.jsonl": splits["sft_val"],
+             "rl_problems.jsonl": splits["rl_train"]}
+    blobs = {name: jsonl_bytes(rows) for name, rows in files.items()}
+    sources = sorted({r["source"] for r in sft + rl})
+    per_source = {s: {"sft_train": _counts([r for r in splits["sft_train"] if r["source"] == s], tokens),
+                      "sft_val": _counts([r for r in splits["sft_val"] if r["source"] == s], tokens),
+                      "rl_problems": _counts([r for r in splits["rl_train"] if r["source"] == s]),
+                      "rl_held_back": _counts([r for r in splits["rl_held_back"] if r["source"] == s]),
+                      "train_only_rows": sum(r["train_only"] is True for r in sft + rl if r["source"] == s)}
+                  for s in sources}
+    manifest = {
+        "builder_version": BUILDER_VERSION, "dry_run": dry_run,
+        "inputs": {"sft": [{"path": _rel(p), "sha256": sha256_bytes(p.read_bytes())} for p in sft_paths],
+                   "rl": [{"path": _rel(p), "sha256": sha256_bytes(p.read_bytes())} for p in rl_paths],
+                   "holdout_families": ({"path": _rel(holdout_path), "sha256": sha256_bytes(holdout_path.read_bytes()),
+                                         "n": len(holdout)} if holdout_path else None)},
+        "outputs": {name: {"sha256": sha256_bytes(b), "rows": len(files[name]), "bytes": len(b)}
+                    for name, b in blobs.items()},
+        "totals": {"sft_train": _counts(splits["sft_train"], tokens), "sft_val": _counts(splits["sft_val"], tokens),
+                   "rl_problems": _counts(splits["rl_train"]), "rl_held_back": _counts(splits["rl_held_back"])},
+        "per_source": per_source,
+        "track_mix": {"sft_train": _mix(splits["sft_train"], "track"), "sft_val": _mix(splits["sft_val"], "track"),
+                      "rl_problems": _mix(splits["rl_train"], "track")},
+        "context_quality_mix": {"sft_train": _mix(splits["sft_train"], "context_quality"),
+                                "rl_problems": _mix(splits["rl_train"], "context_quality")},
+        "invariants": {"schema": True, "train_only_never_holdout": True, "whole_family_separation": True,
+                       "heldout_dedup_clean": True, "detector_v2_none": True, "sft_prefix_exact": True,
+                       "rl_marker_ready": True, "launcher_imports_bundled": True},
+        "heldout_dedup": dedup_info, "detector_v2": det_info, "sft_tokenizer": screens.tokenizer_info,
+        "launcher": launch, "sealed_split_or_lock_modified": False,
+    }
+    if not dry_run:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for name, b in blobs.items():
+            (out_dir / name).write_bytes(b)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / MANIFEST_NAME).write_text(json.dumps(manifest, indent=1, sort_keys=True, ensure_ascii=False) + "\n",
+                                         encoding="utf-8")
+    return manifest
+
+
+def _rel(p: Path) -> str:
+    rp = p.resolve()
+    return str(rp.relative_to(ROOT)) if rp.is_relative_to(ROOT) else str(p)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--sft", type=Path, action="append", default=[], help="SFT JSONL input (repeatable)")
+    ap.add_argument("--rl", type=Path, action="append", default=[], help="RL JSONL input (repeatable)")
+    ap.add_argument("--holdout-families", type=Path, default=None)
+    ap.add_argument("--out-dir", type=Path)
+    ap.add_argument("--dry-run", action="store_true", help="validate and write only dataset_manifest.json")
+    ap.add_argument("--launcher-check", action="store_true", help="only check the Colab launcher bundle")
+    a = ap.parse_args()
+    if a.launcher_check:
+        rep = launcher_import_check()
+        print(json.dumps(rep, indent=1))
+        if not rep["ok"]:
+            raise SystemExit(1)
+        return
+    if a.out_dir is None:
+        ap.error("--out-dir is required")
+    man = build(a.sft, a.rl, a.out_dir, holdout_path=a.holdout_families, dry_run=a.dry_run)
+    print(json.dumps({k: man[k] for k in ("dry_run", "outputs", "totals", "track_mix")}, indent=1))
+
+
+if __name__ == "__main__":
+    main()

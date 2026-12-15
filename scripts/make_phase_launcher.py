@@ -31,17 +31,25 @@ DEFAULT_PATHS = [
 ]
 
 
+def bundle_members(include_paths: list[str] = DEFAULT_PATHS, repo: Path = REPO) -> list[str]:
+    """Repo-relative paths of every file the launcher archive carries, in archive order."""
+    out: list[str] = []
+    for rel in include_paths:
+        t = repo / rel
+        if t.is_file():
+            out.append(rel)
+        elif t.is_dir():
+            for p in sorted(t.rglob("*")):
+                if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith(".pyc"):
+                    out.append(str(p.relative_to(repo)))
+    return out
+
+
 def build_launcher(out_path: Path, cmd_args: list[str], include_paths: list[str] = DEFAULT_PATHS) -> None:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:xz", preset=9) as tf:
-        for rel in include_paths:
-            t = REPO / rel
-            if t.is_file():
-                tf.add(t, arcname=rel)
-            elif t.is_dir():
-                for p in sorted(t.rglob("*")):
-                    if p.is_file() and "__pycache__" not in p.parts and not p.name.endswith(".pyc"):
-                        tf.add(p, arcname=str(p.relative_to(REPO)))
+        for rel in bundle_members(include_paths):
+            tf.add(REPO / rel, arcname=rel)
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     cmd_repr = repr(cmd_args)
     code = (

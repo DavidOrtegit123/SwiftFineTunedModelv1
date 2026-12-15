@@ -29,6 +29,12 @@ Pieces:
     uv run python -m data_gen.round4_exercism_adapter catalog      # static 124-exercise audit, no Docker
     uv run python -m data_gen.round4_exercism_adapter sample       # + Docker, detector v2, overlap
     uv run --offline --with transformers python -m data_gen.round4_exercism_adapter tokens
+    uv run --offline --with transformers python -m data_gen.round4_exercism_adapter ingest [--reuse-docker]
+
+* **Ingest (checkpoint 15).** Every statically usable exercise: Docker 2x + both negative controls, held-out dedup
+  and detector v2 on both the SFT and the RL row (worst result wins; a leakage hit blocks the whole family), exact
+  tokens, v3 / Round 4 overlap (reported, not gated). Only rows passing every gate are emitted, tagged with
+  `context_quality` (`algo_unit` / `rich_context` / `thin_error_enum_context`).
 """
 from __future__ import annotations
 
@@ -1249,7 +1255,7 @@ def docker_sample(exs: dict[str, Exercise], sample: list[dict], *, workers: int 
 
 # ---------------------------------------------------------------- detector v2 and overlap
 
-def detector_screen(rows: list[dict]) -> dict:
+def detector_screen(rows: list[dict], split: str = "sft_train") -> dict:
     """All screening layers of `round4_overlap_screen.classify_record` with the frozen detector v2 preparation."""
     from data_gen import round4_detector_v2 as D
     from data_gen import round4_overlap_screen as scr
@@ -1259,7 +1265,7 @@ def detector_screen(rows: list[dict]) -> dict:
     deny = scr.build_denylist(scr.load_adjudication(), scr.load_reviews())
     out = []
     for i, row in enumerate(rows):
-        ck = normalize_export_row(row, split="sft_train", row_index=i)["content_key"]
+        ck = normalize_export_row(row, split=split, row_index=i)["content_key"]
         res = scr.classify_record(scr.r4_content(row), ck, row["family_id"], deny, {}, prep)
         out.append({"id": row["id"], "family_id": row["family_id"], "content_key": ck,
                     "restriction": res["restriction"], "reasons": res["reasons"],
@@ -1276,7 +1282,7 @@ def heldout_dedup_screen(rows: list[dict]) -> dict:
     dd = HeldOutDedup()
     out = []
     for r in rows:
-        hit, why = dd.check(r["user"], r["assistant"], context=r["context"], tests=r["tests"])
+        hit, why = dd.check(r["user"], r.get("assistant", ""), context=r["context"], tests=r["tests"])
         out.append({"id": r["id"], "contaminated": hit, "reason": why})
     return {"eval_sources_sha256": dd.source_hashes, "eval_source_counts": dd.source_counts, "rows": out,
             "contaminated": sum(r["contaminated"] for r in out)}
@@ -1515,13 +1521,196 @@ def sample_status(out_dir: Path, rows: list[dict]) -> dict[str, dict]:
     return out
 
 
+# ---------------------------------------------------------------- full train_only ingestion (checkpoint 15)
+
+FULL_OUT_DIR = ROOT / "data/synth/round4/checkpoint15_exercism_full"
+INGEST_VERSION = "r4-exercism-ingest-v1"
+CONTEXT_QUALITIES = ("algo_unit", "rich_context", "thin_error_enum_context")
+
+
+def context_quality(split: Split) -> str:
+    """`algo_unit` (no supplied context), `thin_error_enum_context` (the whole context is one error enum with
+    cases only, whatever its origin) or `rich_context` (editor/stub files, structs, protocols, several decls)."""
+    if not split.context.strip():
+        return "algo_unit"
+    m = mask_swift(split.context)
+    ds = [d for d in decls(split.context, m) if d.kind not in ("import",)]
+    if len(ds) == 1 and is_data_only(split.context, ds[0], m) == "error_enum":
+        return "thin_error_enum_context"
+    return "rich_context"
+
+
+def ingest_rows(root: Path, catalog: list[dict]) -> tuple[list[dict], list[dict], dict[str, Exercise]]:
+    """SFT and RL rows for every statically usable exercise, in catalog order, with ingest metadata."""
+    exs = {e.slug: e for e in load_exercises(root)}
+    sft, rl = [], []
+    for c in catalog:
+        if c["class"] == "unsuitable":
+            continue
+        ex = exs[c["slug"]]
+        split, tr = split_context(ex), translate_tests(ex.test_files)
+        a, b = build_records(ex, split, tr, c["family_id"], "context_unit" if split.context else "algo_unit")
+        meta = {"context_quality": context_quality(split), "exercise_class": c["class"],
+                "context_decls": list(split.context_decls), "ingest_version": INGEST_VERSION}
+        sft.append({**a, **meta})
+        rl.append({**b, **meta})
+    for r in sft + rl:
+        assert_tags(r)
+    return sft, rl, exs
+
+
+RESTRICTION_ORDER = ("none", "needs_review", "quarantined", "excluded")
+
+
+def _worst(states: list[str]) -> str:
+    """Most restrictive state; anything unknown (blocked, missing) outranks every known restriction."""
+    unknown = sorted(s for s in states if s not in RESTRICTION_ORDER)
+    return unknown[0] if unknown else max(states, key=RESTRICTION_ORDER.index)
+
+
+def ingest_gates(sft: list[dict], dock: list[dict], det: dict, dedup: dict, tokens: dict) -> dict[str, dict]:
+    """Per row: every gate and the final decision. `det` and `dedup` map a row kind ("sft", "rl") to its screen;
+    the SFT row and the RL row of one exercise must both be clean. Fail closed: a missing screen or screen entry is
+    a failure. Leakage gates (held-out dedup, detector v2) block the whole family; Docker or length failures drop
+    only that row."""
+    dk = {d["slug"]: d for d in dock}
+    kinds = ("sft", "rl")
+    dt = {k: {r["id"]: r for r in det.get(k, {}).get("rows", [])} for k in kinds}
+    dd = {k: {r["id"]: r for r in dedup.get(k, {}).get("rows", [])} for k in kinds}
+    tk = {r["id"]: r for r in tokens.get("rows", [])}
+    out: dict[str, dict] = {}
+    for r in sft:
+        rid = r["id"]
+        d = dk.get(rid.removeprefix("r4_exm_"))
+        docker_ok = bool(d and d["positive_pass_2x"] and d["parity_tests_run_equals_parsed"]
+                         and d["negative_starter_stub_failed"] and d["negative_fatal_bodies_failed"])
+        dedup_by = {k: rid in dd[k] and dd[k][rid]["contaminated"] is False for k in kinds}
+        det_by = {k: dt[k][rid]["restriction"] if rid in dt[k] else det.get(k, {}).get("status", "missing")
+                  for k in kinds}
+        det_state = _worst(list(det_by.values()))
+        dedup_ok = all(dedup_by.values())
+        fits = bool(tk.get(rid, {}).get("fits_max_seq_len"))
+        out[rid] = {"family_id": r["family_id"], "context_quality": r["context_quality"], "docker_ok": docker_ok,
+                    "heldout_dedup_ok": dedup_ok, "heldout_dedup_by_kind": dedup_by, "detector_v2": det_state,
+                    "detector_v2_by_kind": det_by, "fits_max_seq_len": fits,
+                    "leakage_ok": dedup_ok and det_state == "none"}
+    blocked_fams = {g["family_id"] for g in out.values() if not g["leakage_ok"]}
+    for rid, g in out.items():
+        g["family_blocked"] = g["family_id"] in blocked_fams
+        g["retained"] = g["docker_ok"] and g["leakage_ok"] and g["fits_max_seq_len"] and not g["family_blocked"]
+        g["drop_reasons"] = [k for k, bad in (("docker", not g["docker_ok"]),
+                                              ("heldout_dedup", not g["heldout_dedup_ok"]),
+                                              ("detector_v2", g["detector_v2"] != "none"),
+                                              ("max_seq_len", not g["fits_max_seq_len"]),
+                                              ("family_blocked", g["family_blocked"] and g["leakage_ok"])) if bad]
+    return out
+
+
+def ingest_summary(gates: dict[str, dict], dock: list[dict]) -> dict:
+    kept = [g for g in gates.values() if g["retained"]]
+
+    def by_q(rows: list[dict]) -> dict:
+        return {q: {"rows": sum(g["context_quality"] == q for g in rows),
+                    "families": len({g["family_id"] for g in rows if g["context_quality"] == q})}
+                for q in CONTEXT_QUALITIES}
+
+    return {
+        "usable_exercises": len(gates), "retained_rows": len(kept),
+        "retained_families": len({g["family_id"] for g in kept}), "retained_by_context_quality": by_q(kept),
+        "usable_by_context_quality": by_q(list(gates.values())),
+        "drop_reasons": dict(Counter(r for g in gates.values() for r in g["drop_reasons"])),
+        "detector_v2_restrictions": dict(Counter(g["detector_v2"] for g in gates.values())),
+        "docker": {"positive_pass_2x": sum(d["positive_pass_2x"] for d in dock),
+                   "parity": sum(d["parity_tests_run_equals_parsed"] for d in dock),
+                   "negative_starter_stub_failed": sum(d["negative_starter_stub_failed"] for d in dock),
+                   "negative_fatal_bodies_failed": sum(d["negative_fatal_bodies_failed"] for d in dock),
+                   "tests_parsed": sum(d["tests_parsed"] for d in dock),
+                   "positive_failure_status": dict(Counter(d["runs"]["positive_1"]["status"] for d in dock
+                                                           if not d["positive_pass_2x"])),
+                   "negative_failure_modes": dict(Counter(f"{k}:{v}" for d in dock
+                                                          for k, v in d["negative_failure_modes"].items()))},
+    }
+
+
+def cmd_ingest(out_dir: Path = FULL_OUT_DIR, root: Path = SNAPSHOT, *, workers: int = 4,
+               reuse_docker: bool = False, verify: bool = True) -> dict:
+    """Full `train_only` ingestion: Docker 2x + controls, held-out dedup, detector v2 (fail closed), training
+    overlap (reported), exact tokens; only rows passing every gate are emitted. Clearance is never granted for
+    holdout use: every emitted row is `train_only=True, holdout_eligible=False`."""
+    rep = build_catalog(root, verify=verify)
+    sft, rl, exs = ingest_rows(root, rep["catalog"])
+    dpath = out_dir / "docker_results.json"
+    prev = json.loads(dpath.read_text()) if dpath.is_file() else None
+    slugs = [r["id"].removeprefix("r4_exm_") for r in sft]
+    if reuse_docker and prev and [r["slug"] for r in prev["results"]] == slugs \
+            and prev.get("harness_sha256") == _harness_digest(sft):
+        dock = prev["results"]
+        print("docker: reusing recorded results for the identical exercises and harnesses", file=sys.stderr)
+    else:
+        print(f"docker: {len(slugs)} exercises x 4 runs", file=sys.stderr)
+        dock = docker_sample(exs, [{"slug": s} for s in slugs], workers=workers)
+        write_json(dpath, {"image": _image(), "harness_sha256": _harness_digest(sft), "results": dock})
+    print("detector v2 (SFT and RL rows)…", file=sys.stderr)
+    det: dict[str, dict] = {}
+    for kind, rows, split in (("sft", sft, "sft_train"), ("rl", rl, "rl_problems")):
+        try:
+            det[kind] = detector_screen(rows, split)
+        except SystemExit as e:  # fail closed: no row is screened, so none can survive
+            det[kind] = {"status": "blocked", "reason": str(e), "rows": [], "clearance_granted": False}
+            print(f"detector v2 blocked: {e}", file=sys.stderr)
+    print("held-out dedup (SFT and RL rows)…", file=sys.stderr)
+    dedup = {"sft": heldout_dedup_screen(sft), "rl": heldout_dedup_screen(rl)}
+    print("training overlap…", file=sys.stderr)
+    ov = training_overlap(sft)
+    print("tokens…", file=sys.stderr)
+    tb = token_budget(sft)
+    gates = ingest_gates(sft, dock, det, dedup, tb)
+    keep = {rid for rid, g in gates.items() if g["retained"]}
+    sft_keep = [r for r in sft if r["id"] in keep]
+    rl_keep = [r for r in rl if r["id"] in keep]
+    for r in sft_keep + rl_keep:
+        assert_tags(r)
+    kept_tok = [t for t in tb["rows"] if t["id"] in keep]
+    tb_out = {k: v for k, v in tb.items() if k != "rows"} | {
+        "rows": tb["rows"], "retained": {"n": len(kept_tok), "total_tokens": sum(t["total_tokens"] for t in kept_tok),
+                                         "supervised_tokens": sum(t["supervised_tokens"] for t in kept_tok),
+                                         "by_context_quality": {q: {
+                                             "total_tokens": sum(t["total_tokens"] for t in kept_tok
+                                                                 if gates[t["id"]]["context_quality"] == q),
+                                             "supervised_tokens": sum(t["supervised_tokens"] for t in kept_tok
+                                                                      if gates[t["id"]]["context_quality"] == q)}
+                                             for q in CONTEXT_QUALITIES}}}
+    write_json(out_dir / "detector_v2_screen.json", {**det, "clearance_granted": False})
+    write_json(out_dir / "heldout_dedup_screen.json", dedup)
+    write_json(out_dir / "training_overlap.json", ov)
+    write_json(out_dir / "token_budget.json", tb_out)
+    summary = ingest_summary(gates, dock)
+    write_json(out_dir / "ingest_summary.json", {
+        "ingest_version": INGEST_VERSION, "adapter_version": ADAPTER_VERSION, "snapshot": rep["snapshot"],
+        "detector": {k: v.get("detector", {"status": v.get("status")}) for k, v in det.items()}, "summary": summary,
+        "training_overlap_flagged": ov["flagged"], "gates": gates, "clearance_granted": False,
+        "holdout_use_granted": False})
+    write_jsonl(out_dir / "exercism_train_only_sft.jsonl", sft_keep)
+    write_jsonl(out_dir / "exercism_train_only_rl.jsonl", rl_keep)
+    man = write_manifest(out_dir)
+    blocked = [k for k, v in det.items() if v.get("status") == "blocked"]
+    return {"summary": summary, "manifest": man, "detector_status": "blocked" if blocked else "ok"}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("command", choices=["catalog", "sample", "tokens", "manifest"])
+    ap.add_argument("command", choices=["catalog", "sample", "tokens", "manifest", "ingest"])
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--reuse-docker", action="store_true",
                     help="reuse docker_results.json when the sample and every harness are byte-identical")
+    ap.add_argument("--out-dir", type=Path, default=None, help="ingest only: output directory (default checkpoint 15)")
     a = ap.parse_args()
+    if a.command == "ingest":
+        res = cmd_ingest(a.out_dir or FULL_OUT_DIR, workers=a.workers, reuse_docker=a.reuse_docker)
+        print(json.dumps(res["summary"], indent=1))
+        if res["detector_status"] != "ok":
+            raise SystemExit("detector v2 blocked: no row emitted")
+        return
     if a.command == "catalog":
         rep = cmd_catalog()
         print(json.dumps(rep["summary"], indent=1, default=list))

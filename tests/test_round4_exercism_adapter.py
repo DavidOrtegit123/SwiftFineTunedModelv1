@@ -342,6 +342,152 @@ class SplitAndRecordTests(TempDirCase):
         self.assertEqual(set(man), {"catalog.json", "sample_sft_train_only.jsonl", "sample_rl_train_only.jsonl"})
 
 
+def _dock(slug: str, ok: bool = True) -> dict:
+    return {"slug": slug, "tests_parsed": 1, "positive_pass_2x": ok, "parity_tests_run_equals_parsed": ok,
+            "negative_starter_stub_failed": True, "negative_fatal_bodies_failed": True,
+            "runs": {"positive_1": {"status": "ok" if ok else "nonzero"}},
+            "negative_failure_modes": {"negative_starter_stub": "compile_error", "negative_fatal_bodies": "nonzero"}}
+
+
+def _screens(sft: list[dict], det_sft=None, det_rl=None, dedup_rl=None, fits=None):
+    det_sft, det_rl, dedup_rl, fits = det_sft or {}, det_rl or {}, dedup_rl or {}, fits or {}
+    det = {"sft": {"rows": [{"id": r["id"], "restriction": det_sft.get(r["id"], "none")} for r in sft]},
+           "rl": {"rows": [{"id": r["id"], "restriction": det_rl.get(r["id"], "none")} for r in sft]}}
+    dedup = {"sft": {"rows": [{"id": r["id"], "contaminated": False} for r in sft]},
+             "rl": {"rows": [{"id": r["id"], "contaminated": dedup_rl.get(r["id"], False)} for r in sft]}}
+    tokens = {"rows": [{"id": r["id"], "fits_max_seq_len": fits.get(r["id"], True)} for r in sft]}
+    return det, dedup, tokens
+
+
+class IngestTests(TempDirCase):
+    def setUp(self) -> None:
+        super().setUp()
+        make_snapshot(self.tmp)
+        self.exs = {e.slug: e for e in A.load_exercises(self.tmp)}
+
+    def rows(self) -> list[dict]:
+        cat = A.build_catalog(self.tmp, verify=False)["catalog"]
+        return A.ingest_rows(self.tmp, cat)[0]
+
+    def test_context_quality_tags(self):
+        self.assertEqual(A.context_quality(A.split_context(self.exs["widget"])), "thin_error_enum_context")
+        self.assertEqual(A.context_quality(A.split_context(self.exs["gadget"])), "algo_unit")
+        ex = self.exs["widget"]
+        ex.editor_files = [("Sources/Widget/Err.swift",
+                            "enum WidgetError: Error {\n    case negative\n}\n\nstruct Box {\n    let x: Int\n}\n")]
+        self.assertEqual(A.context_quality(A.split_context(ex)), "rich_context")
+        ex.editor_files = [("Sources/Widget/Box.swift", "struct Box {\n    let x: Int\n}\n")]
+        self.assertEqual(A.context_quality(A.split_context(ex)), "rich_context")
+        # a lone error enum stays thin whatever its origin (editor file here)
+        ex.editor_files = [("Sources/Widget/Err.swift", "enum WidgetError: Error {\n    case negative\n}\n")]
+        self.assertEqual(A.context_quality(A.split_context(ex)), "thin_error_enum_context")
+
+    def test_ingest_rows_are_hard_tagged_with_metadata(self):
+        cat = A.build_catalog(self.tmp, verify=False)["catalog"]
+        sft, rl, _ = A.ingest_rows(self.tmp, cat)
+        self.assertEqual([r["id"] for r in sft], [r["id"] for r in rl])
+        for r in sft + rl:
+            self.assertIs(r["train_only"], True)
+            self.assertIs(r["holdout_eligible"], False)
+            self.assertEqual((r["source"], r["source_commit"], r["license"]), ("exercism_swift", A.PINNED_COMMIT, "MIT"))
+            self.assertIn(r["context_quality"], A.CONTEXT_QUALITIES)
+            self.assertEqual(r["ingest_version"], A.INGEST_VERSION)
+        self.assertEqual({r["id"]: r["context_quality"] for r in sft},
+                         {"r4_exm_widget": "thin_error_enum_context", "r4_exm_gadget": "algo_unit"})
+
+    def test_gates_all_clean_retains_everything(self):
+        sft = self.rows()
+        det, dedup, tok = _screens(sft)
+        g = A.ingest_gates(sft, [_dock("widget"), _dock("gadget")], det, dedup, tok)
+        self.assertTrue(all(x["retained"] for x in g.values()))
+
+    def test_rl_only_detector_hit_blocks_row_and_family(self):
+        sft = self.rows()
+        sft[1]["family_id"] = sft[0]["family_id"]  # make widget and gadget siblings
+        det, dedup, tok = _screens(sft, det_rl={"r4_exm_widget": "needs_review"})
+        g = A.ingest_gates(sft, [_dock("widget"), _dock("gadget")], det, dedup, tok)
+        self.assertEqual(g["r4_exm_widget"]["detector_v2"], "needs_review")
+        self.assertEqual(g["r4_exm_widget"]["detector_v2_by_kind"], {"sft": "none", "rl": "needs_review"})
+        self.assertFalse(g["r4_exm_widget"]["retained"])
+        self.assertFalse(g["r4_exm_gadget"]["retained"])  # whole-family block
+        self.assertEqual(g["r4_exm_gadget"]["drop_reasons"], ["family_blocked"])
+
+    def test_rl_dedup_hit_blocks(self):
+        sft = self.rows()
+        det, dedup, tok = _screens(sft, dedup_rl={"r4_exm_gadget": True})
+        g = A.ingest_gates(sft, [_dock("widget"), _dock("gadget")], det, dedup, tok)
+        self.assertFalse(g["r4_exm_gadget"]["retained"])
+        self.assertTrue(g["r4_exm_widget"]["retained"])
+
+    def test_docker_and_length_failures_drop_only_that_row(self):
+        sft = self.rows()
+        sft[1]["family_id"] = sft[0]["family_id"]
+        det, dedup, tok = _screens(sft, fits={"r4_exm_gadget": False})
+        g = A.ingest_gates(sft, [_dock("widget", ok=False), _dock("gadget")], det, dedup, tok)
+        self.assertEqual(g["r4_exm_widget"]["drop_reasons"], ["docker"])
+        self.assertEqual(g["r4_exm_gadget"]["drop_reasons"], ["max_seq_len"])
+        self.assertFalse(any(x["family_blocked"] for x in g.values()))
+
+    def test_missing_or_blocked_screens_fail_closed(self):
+        sft = self.rows()
+        det, dedup, tok = _screens(sft)
+        dock = [_dock("widget"), _dock("gadget")]
+        for broken in ({"sft": det["sft"]},  # RL screen missing entirely
+                       {"sft": det["sft"], "rl": {"status": "blocked", "rows": []}}):
+            g = A.ingest_gates(sft, dock, broken, dedup, tok)
+            self.assertFalse(any(x["retained"] for x in g.values()), broken)
+        g = A.ingest_gates(sft, dock, det, {"sft": dedup["sft"]}, tok)
+        self.assertFalse(any(x["retained"] for x in g.values()))
+        g = A.ingest_gates(sft, [_dock("widget")], det, dedup, tok)  # no Docker record for gadget
+        self.assertFalse(g["r4_exm_gadget"]["retained"])
+        self.assertEqual(A._worst(["none", "blocked"]), "blocked")
+        self.assertEqual(A._worst(["needs_review", "excluded", "none"]), "excluded")
+
+    def _fake_ingest(self, out: Path, det_rl: dict | None = None) -> dict:
+        from unittest import mock
+
+        def det_screen(rows, split="sft_train"):
+            bad = det_rl if split == "rl_problems" and det_rl else {}
+            return {"detector": {"version": "fake"}, "rows": [{"id": r["id"], "restriction": bad.get(r["id"], "none")}
+                                                              for r in rows]}
+
+        def tokens(rows):
+            return {"rows": [{"id": r["id"], "total_tokens": 100, "supervised_tokens": 40, "fits_max_seq_len": True}
+                             for r in rows], "n": len(rows)}
+
+        with mock.patch.object(A, "docker_sample", lambda exs, sample, workers=4: [_dock(s["slug"]) for s in sample]), \
+                mock.patch.object(A, "detector_screen", det_screen), \
+                mock.patch.object(A, "heldout_dedup_screen",
+                                  lambda rows: {"rows": [{"id": r["id"], "contaminated": False} for r in rows]}), \
+                mock.patch.object(A, "training_overlap", lambda rows: {"rows": [], "flagged": 0}), \
+                mock.patch.object(A, "token_budget", tokens), mock.patch.object(A, "_image", lambda: "swift:test"):
+            return A.cmd_ingest(out, self.tmp, verify=False)
+
+    def test_cmd_ingest_outputs_and_byte_identical_replay(self):
+        o1, o2 = self.tmp / "o1", self.tmp / "o2"
+        r1 = self._fake_ingest(o1)
+        self._fake_ingest(o2)
+        expected = {"docker_results.json", "detector_v2_screen.json", "heldout_dedup_screen.json",
+                    "training_overlap.json", "token_budget.json", "ingest_summary.json",
+                    "exercism_train_only_sft.jsonl", "exercism_train_only_rl.jsonl"}
+        self.assertEqual(set(r1["manifest"]), expected)
+        self.assertEqual((o1 / "sha256.json").read_bytes(), (o2 / "sha256.json").read_bytes())
+        sft = [json.loads(x) for x in (o1 / "exercism_train_only_sft.jsonl").read_text().splitlines()]
+        rl = [json.loads(x) for x in (o1 / "exercism_train_only_rl.jsonl").read_text().splitlines()]
+        self.assertEqual(len(sft), 2)
+        self.assertEqual(len(rl), 2)
+        for r in sft + rl:
+            A.assert_tags(r)
+        self.assertEqual(r1["summary"]["retained_by_context_quality"]["thin_error_enum_context"]["rows"], 1)
+
+    def test_cmd_ingest_drops_rl_detector_hit(self):
+        r = self._fake_ingest(self.tmp / "o", det_rl={"r4_exm_widget": "needs_review"})
+        sft = (self.tmp / "o/exercism_train_only_sft.jsonl").read_text()
+        self.assertNotIn("r4_exm_widget", sft)
+        self.assertNotIn("r4_exm_widget", (self.tmp / "o/exercism_train_only_rl.jsonl").read_text())
+        self.assertEqual(r["summary"]["retained_rows"], 1)
+
+
 @unittest.skipUnless(A.SNAPSHOT.is_dir(), "pinned exercism/swift snapshot not present")
 class PinnedSnapshotTests(unittest.TestCase):
     def test_pinned_snapshot_and_inventory(self):
