@@ -51,6 +51,8 @@ class CompileResult:
     stderr: str
     seconds: float
     timed_out: bool = False
+    # Check before truncating stderr. Long source excerpts can hide the diagnostic.
+    swift_error: bool = False
 
 
 @dataclass
@@ -135,6 +137,7 @@ class CompilePool:
                 p.stderr[-8000:],
                 time.monotonic() - t0,
                 timed_out,
+                swift_error="error:" in p.stderr and "main.swift" in p.stderr,
             )
         except subprocess.TimeoutExpired:
             return CompileResult(False, job, "", time.monotonic() - t0, timed_out=True)

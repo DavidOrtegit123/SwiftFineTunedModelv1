@@ -10,6 +10,10 @@ on Google Colab L4/A100 GPUs. Pure PyTorch + transformers (no trl/datasets versi
   - Automatic post-SFT evaluation on SwiftEval-25 + HumanEval-Swift using Swift 6.4
 
 v3 reproduction: `--precision bf16_pure --loss-weighting micro_batch`.
+
+Matched Design A comparison (opt-in): `--context-loss-weight W --micro-batch 1 --skip-public-eval
+--base-revision <commit>` weights context-track label tokens by W, logs per-step track accounting, skips every public
+benchmark call and best-checkpoint selection, and keeps the final checkpoint. Defaults are unchanged.
 """
 
 from __future__ import annotations
@@ -60,6 +64,7 @@ from scripts.lora_utils import (
 RUN_FP_ARGS = ("thinking", "epochs", "lr", "micro_batch", "grad_accum", "max_seq_len", "lora", "lora_r",
                "lora_alpha", "lora_dropout", "seed", "loss_weighting")
 from scripts.train_state import (
+    ResumeMismatch,
     atomic_write_dir,
     epoch_order,
     file_sha256,
@@ -67,6 +72,7 @@ from scripts.train_state import (
     load_train_state,
     lora_adapter_state,
     micro_batch_weights,
+    track_token_weights,
     resolve_checkpoint_dir,
     restore_from_backup,
     restore_trainable,
@@ -81,10 +87,12 @@ from scripts.train_state import (
 )
 
 
-def load_base_model(model_id: str, dtype):
+def load_base_model(model_id: str, dtype, revision: str | None = None):
     from transformers import AutoModelForCausalLM, AutoModelForImageTextToText
 
     base_kwargs = {"attn_implementation": "sdpa", "trust_remote_code": True}
+    if revision is not None:
+        base_kwargs["revision"] = revision
     last_err = None
     for cls in (AutoModelForCausalLM, AutoModelForImageTextToText):
         for dtype_key in ("dtype", "torch_dtype"):
@@ -113,11 +121,14 @@ def tokenize_sft_examples(
     *,
     thinking: str = "off",
     max_seq_len: int = 2048,
+    strict: bool = False,
 ) -> list[tuple[list[int], list[int]]]:
     """Build (input_ids, labels) pairs with prompt tokens masked to -100.
 
     The prompt's tokens must be a prefix of the full conversation's tokens, or the mask would cover the wrong
     tokens. A mismatch (e.g. a chat template or tokenizer merge that rewrites the boundary) raises ValueError.
+    With `strict`, a too-long or near-empty row raises ValueError instead of being skipped, so the returned list
+    stays index-aligned with `rows`.
     """
     dataset: list[tuple[list[int], list[int]]] = []
     skipped = 0
@@ -138,12 +149,210 @@ def tokenize_sft_examples(
                 "conversation tokens; refusing to mask labels at a shifted boundary"
             )
         if len(f_ids) <= len(p_ids) + 4 or len(f_ids) > max_seq_len:
+            if strict:
+                raise ValueError(
+                    f"SFT example {idx}: {len(f_ids)} tokens with a {len(p_ids)}-token prompt would be skipped "
+                    f"(limit {max_seq_len}); matched track weighting refuses skipped rows"
+                )
             skipped += 1
             continue
         labels = [-100] * len(p_ids) + f_ids[len(p_ids) :]
         dataset.append((f_ids, labels))
     print(f"Tokenized {len(dataset)} examples (skipped {skipped} too-long/empty)", flush=True)
     return dataset
+
+
+# ---------------------------------------------------------------- matched track-weighted token loss (Design A)
+# Opt-in with --context-loss-weight. Each optimizer step averages over every scored label token, with context-track
+# tokens multiplied by the context weight and algorithm tokens by 1. One row per micro-batch, so a row's mean loss
+# gets weight shifted_label_count * multiplier / (sum over the rows of the actual step). Validation stays unweighted.
+
+TRACK_ALGORITHM = "algo_unit"
+TRACK_CONTEXT = "context_unit"
+TRACKS = (TRACK_ALGORITHM, TRACK_CONTEXT)
+ALGORITHM_LOSS_WEIGHT = 1.0
+TRACK_LOSS_VERSION = 1
+
+
+def track_loss_weights(context_weight: float) -> dict[str, float]:
+    w = float(context_weight)
+    if not math.isfinite(w) or w <= 0:
+        raise ValueError(f"--context-loss-weight must be finite and positive, got {context_weight!r}")
+    return {TRACK_ALGORITHM: ALGORITHM_LOSS_WEIGHT, TRACK_CONTEXT: w}
+
+
+def row_tracks(rows: list[dict]) -> list[str]:
+    """Each training row's track; a missing or unknown track is refused."""
+    out = []
+    for i, r in enumerate(rows):
+        t = r.get("track")
+        if t not in TRACKS:
+            raise ValueError(f"SFT train row {i}: missing or unknown track {t!r}; expected one of {list(TRACKS)}")
+        out.append(t)
+    return out
+
+
+def check_matched_args(args) -> None:
+    """Matched mode needs token averaging and one row per micro-batch."""
+    if args.context_loss_weight is None:
+        return
+    try:
+        track_loss_weights(args.context_loss_weight)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    if args.loss_weighting != "token":
+        raise SystemExit("--context-loss-weight needs --loss-weighting token")
+    if args.micro_batch != 1:
+        raise SystemExit("--context-loss-weight needs --micro-batch 1 (one row per micro-batch)")
+
+
+def check_revision(revision: str | None) -> None:
+    if revision is None:
+        return
+    if len(revision) != 40 or any(c not in "0123456789abcdef" for c in revision):
+        raise SystemExit(f"--base-revision must be a full 40-character lowercase commit hash, got {revision!r}")
+
+
+def matched_step_record(epoch: int, step: int, batch_start: int, indices: list[int],
+                        examples: list[tuple[list[int], list[int]]], tracks: list[str],
+                        weights_by_track: dict[str, float], ids: list | None = None) -> dict:
+    """Ordered rows, counts and normalized weights of one optimizer step. No prompt or answer text."""
+    labels = [shifted_label_count(examples[i][1]) for i in indices]
+    tokens = [len(examples[i][0]) for i in indices]
+    trk = [tracks[i] for i in indices]
+    mult = [weights_by_track[t] for t in trk]
+    weights = track_token_weights(labels, mult)
+
+    def by_track(vals):
+        return {t: sum(v for v, tt in zip(vals, trk) if tt == t) for t in TRACKS}
+
+    return {
+        "epoch": epoch, "step": step, "batch_start": batch_start,
+        "index": list(indices), "id": [ids[i] for i in indices] if ids is not None else None, "track": trk,
+        "tokens": tokens, "labels": labels, "weights": weights,
+        "denominator": sum(c * float(m) for c, m in zip(labels, mult)),
+        "tokens_by_track": by_track(tokens), "labels_by_track": by_track(labels),
+        "contribution_by_track": by_track(weights),
+    }
+
+
+def plan_matched_steps(examples: list[tuple[list[int], list[int]]], tracks: list[str],
+                       weights_by_track: dict[str, float], *, seed: int, epochs: int, eff_batch: int,
+                       ids: list | None = None) -> list[dict]:
+    """Every optimizer step of the run, in the trainer's epoch_order, partial final steps included."""
+    if len(tracks) != len(examples) or (ids is not None and len(ids) != len(examples)):
+        raise ValueError("track and id metadata must align with the tokenized examples")
+    steps, g = [], 0
+    for epoch in range(1, epochs + 1):
+        order = epoch_order(len(examples), seed, epoch)
+        for b in range(0, len(order), eff_batch):
+            g += 1
+            steps.append(matched_step_record(epoch, g, b, order[b : b + eff_batch], examples, tracks,
+                                             weights_by_track, ids))
+    return steps
+
+
+def summarize_matched_plan(steps: list[dict]) -> dict:
+    def total(key):
+        return {t: sum(s[key][t] for s in steps) for t in TRACKS}
+
+    last_per_epoch = {}
+    for s in steps:
+        last_per_epoch[s["epoch"]] = s
+    return {
+        "steps": len(steps),
+        "rows": sum(len(s["index"]) for s in steps),
+        "tokens_by_track": total("tokens_by_track"),
+        "labels_by_track": total("labels_by_track"),
+        "tokens": sum(sum(s["tokens"]) for s in steps),
+        "labels": sum(sum(s["labels"]) for s in steps),
+        "sum_step_denominators": sum(s["denominator"] for s in steps),
+        "mean_step_context_share": sum(s["contribution_by_track"][TRACK_CONTEXT] for s in steps) / max(1, len(steps)),
+        "final_step_labels_by_epoch": {str(e): [s["labels_by_track"][t] for t in TRACKS]
+                                       for e, s in sorted(last_per_epoch.items())},
+        "final_step_rows_by_epoch": {str(e): len(s["index"]) for e, s in sorted(last_per_epoch.items())},
+    }
+
+
+def restore_track_accounting(meta: dict, plan: list[dict], global_step: int) -> list[dict]:
+    """Accounting saved with the training state must equal the plan's first `global_step` steps."""
+    acc = meta.get("track_accounting")
+    if not isinstance(acc, list) or len(acc) != global_step or acc != plan[:global_step]:
+        raise ResumeMismatch("saved track accounting does not match this run's step plan; "
+                             "use --resume never to start over or restore the original settings and data")
+    return list(acc)
+
+
+def run_fingerprint_config(args, *, precision: str, train_sha: str, val_sha: str) -> dict:
+    """Everything that changes the training trajectory. New settings enter only when set, so a legacy run keeps
+    its fingerprint and still resumes its saved state."""
+    cfg = {
+        "kind": "sft", "base_model": str(args.base_model),
+        "sft_train_sha256": train_sha,
+        "sft_val_sha256": val_sha,
+        "precision": precision,
+        **{k: getattr(args, k) for k in RUN_FP_ARGS},
+    }
+    if getattr(args, "base_revision", None) is not None:
+        cfg["base_revision"] = args.base_revision
+    if getattr(args, "context_loss_weight", None) is not None:
+        cfg["track_loss"] = {"version": TRACK_LOSS_VERSION, "weights": track_loss_weights(args.context_loss_weight)}
+    if getattr(args, "skip_public_eval", False):
+        cfg["skip_public_eval"] = True
+    return cfg
+
+
+def accumulate_weighted_backward(model, subs: list, weights: list[float], pad_id: int, device, amp) -> float:
+    """Backpropagate each micro-batch's mean loss times its weight; returns the summed weighted loss."""
+    step_loss = 0.0
+    for sub, w in zip(subs, weights):
+        ids, mask, labs = make_batch(sub, pad_id, device)
+        with amp():
+            out = model(input_ids=ids, attention_mask=mask, labels=labs)
+        loss = out.loss.float() * w  # token mode: the step loss is the (weighted) token mean over the whole step
+        loss.backward()
+        step_loss += float(loss.item())
+    return step_loss
+
+
+def backup_results(results_dir: Path, backup_dir: Path, names: list[str], ckpt_src: Path, ckpt_dst: Path) -> None:
+    res_dst = backup_dir / "results"
+    res_dst.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        p = results_dir / name
+        if p.exists():
+            shutil.copy2(p, res_dst / name)
+    ok, msg = safe_mirror(ckpt_src, ckpt_dst)
+    print(("" if ok else "[WARN] ") + msg + ("" if ok else f"; checkpoint kept at {ckpt_src}"), flush=True)
+
+
+def finish_skipped_public_eval(*, tag: str, base_model: str, final_dir: Path, results_dir: Path,
+                               backup_dir: Path | None, ckpt_name: str, extra: dict,
+                               extra_files: list[str] = ()) -> dict:
+    """--skip-public-eval: no benchmark call and no best-checkpoint selection. Writes the results JSON and a
+    summary that says so (replacing any stale benchmark summary for this tag), then backs up the final checkpoint
+    even when a best checkpoint exists."""
+    final_src = resolve_checkpoint_dir(final_dir)
+    if final_src is None:
+        raise RuntimeError(f"final checkpoint missing at {final_dir}")
+    rep = {
+        "tag": tag,
+        "model_id": f"{base_model}::SFT(final)",
+        "checkpoint": "final",
+        "evaluation": {"public_benchmarks": "skipped", "best_checkpoint_selection": "skipped",
+                       "reason": "--skip-public-eval"},
+        **extra,
+    }
+    results_dir.mkdir(parents=True, exist_ok=True)
+    (results_dir / f"{tag}.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
+    (results_dir / f"{tag}_summary.md").write_text(
+        f"# {tag}\n\nPublic benchmark evaluation skipped (--skip-public-eval). Final checkpoint only; "
+        "no SwiftEval or HumanEval-Swift scores were produced for this run.\n", encoding="utf-8")
+    print(f"Public evaluation skipped; final checkpoint at {final_src}", flush=True)
+    if backup_dir:
+        backup_results(results_dir, backup_dir, [f"{tag}.json", f"{tag}_summary.md", *extra_files],
+                       final_src, backup_dir / "checkpoints" / ckpt_name / "final")
+    return rep
 
 
 def make_batch(items: list[tuple[list[int], list[int]]], pad_id: int, device):
@@ -360,7 +569,17 @@ def run_benchmark_eval(
     return rep
 
 
-def main() -> None:
+def cuda_setup():
+    """(device, bf16_ok, vram_gb) for the training GPU."""
+    import torch
+
+    assert torch.cuda.is_available(), "CUDA GPU required!"
+    bf16_ok = torch.cuda.get_device_capability(0)[0] >= 8 and torch.cuda.is_bf16_supported()
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+    return torch.device("cuda"), bf16_ok, vram_gb
+
+
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-model", required=True)
     ap.add_argument("--tag", default="sft-v1")
@@ -395,19 +614,29 @@ def main() -> None:
     ap.add_argument("--save-fp32-weights", choices=["auto", "always", "never"], default="auto",
                     help=f"Also save fp32 master weights as {FP32_WEIGHTS_FILE} in each checkpoint (for fp32 soups). "
                          "auto: with fp32_master_bf16; always: also bf16_kahan.")
-    args = ap.parse_args()
+    ap.add_argument("--context-loss-weight", type=float, default=None,
+                    help="Opt-in matched track weighting: context-track label tokens weigh this much, algorithm "
+                         "tokens 1. Needs --loss-weighting token and --micro-batch 1; refuses rows without a known "
+                         "track, skipped rows and rows without labels. Validation loss stays unweighted.")
+    ap.add_argument("--base-revision", default=None,
+                    help="Pin the stock model and tokenizer to this 40-character commit hash (bound to resume).")
+    ap.add_argument("--skip-public-eval", action="store_true",
+                    help="Skip all public benchmark calls and best-checkpoint selection; keep and back up the final "
+                         "checkpoint, history and results JSON (marked skipped).")
+    args = ap.parse_args(argv)
+    check_matched_args(args)
+    check_revision(args.base_revision)
+    matched = args.context_loss_weight is not None
     state_dir = args.state_dir or args.ckpt_dir / "state"
 
     import torch
     from transformers import AutoTokenizer
 
-    assert torch.cuda.is_available(), "CUDA GPU required!"
+    device, bf16_ok, vram_gb = cuda_setup()
     torch.manual_seed(args.seed)
     torch.cuda.manual_seed_all(args.seed)
     random.seed(args.seed)
 
-    device = torch.device("cuda")
-    bf16_ok = torch.cuda.get_device_capability(0)[0] >= 8 and torch.cuda.is_bf16_supported()
     dtype = torch.bfloat16 if bf16_ok else torch.float16
     mode_str = f"LoRA r={args.lora_r}/a={args.lora_alpha:g}" if args.lora else "Full"
     print(f"=== Phase 2 {mode_str} SFT: {args.base_model} ({dtype}) -> {args.tag} ===", flush=True)
@@ -415,17 +644,34 @@ def main() -> None:
     train_rows = [json.loads(l) for l in open(args.data_dir / "sft_train.jsonl", encoding="utf-8") if l.strip()]
     val_rows = [json.loads(l) for l in open(args.data_dir / "sft_val.jsonl", encoding="utf-8") if l.strip()]
     print(f"Loaded SFT data: {len(train_rows)} train, {len(val_rows)} val", flush=True)
+    train_tracks = row_tracks(train_rows) if matched else None
+    train_ids = [r.get("id") for r in train_rows]
 
-    tokenizer = AutoTokenizer.from_pretrained(args.base_model, trust_remote_code=True)
+    tok_kwargs = {"trust_remote_code": True}
+    if args.base_revision is not None:
+        tok_kwargs["revision"] = args.base_revision
+    tokenizer = AutoTokenizer.from_pretrained(args.base_model, **tok_kwargs)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    train_data = tokenize_sft_examples(train_rows, tokenizer, thinking=args.thinking, max_seq_len=args.max_seq_len)
-    val_data = tokenize_sft_examples(val_rows, tokenizer, thinking=args.thinking, max_seq_len=args.max_seq_len)
+    train_data = tokenize_sft_examples(train_rows, tokenizer, thinking=args.thinking, max_seq_len=args.max_seq_len,
+                                       strict=matched)
+    val_data = tokenize_sft_examples(val_rows, tokenizer, thinking=args.thinking, max_seq_len=args.max_seq_len,
+                                     strict=matched)
 
-    model = load_base_model(args.base_model, load_dtype_for(args.precision, lora=args.lora, low_dtype=dtype))
+    eff_batch = args.micro_batch * args.grad_accum
+    weights_by_track = track_loss_weights(args.context_loss_weight) if matched else None
+    track_plan = None
+    if matched:
+        track_plan = plan_matched_steps(train_data, train_tracks, weights_by_track, seed=args.seed,
+                                        epochs=args.epochs, eff_batch=eff_batch, ids=train_ids)
+        print(f"Matched track loss: weights={weights_by_track} revision={args.base_revision} "
+              f"skip_public_eval={args.skip_public_eval}", flush=True)
+        print(f"  plan: {json.dumps(summarize_matched_plan(track_plan), sort_keys=True)}", flush=True)
+
+    model = load_base_model(args.base_model, load_dtype_for(args.precision, lora=args.lora, low_dtype=dtype),
+                            revision=args.base_revision)
     n_params = sum(p.numel() for p in model.parameters())
-    vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
     try:
         precision = resolve_precision(args.precision, lora=args.lora, n_params=n_params, vram_gb=vram_gb,
                                       bf16_ok=bf16_ok)
@@ -468,17 +714,13 @@ def main() -> None:
 
     args.ckpt_dir.mkdir(parents=True, exist_ok=True)
     best_dir = args.ckpt_dir / "best"
-    eff_batch = args.micro_batch * args.grad_accum
     # Everything that changes the training trajectory. A saved state from a different configuration is refused.
-    run_fp = fingerprint({
-        "kind": "sft", "base_model": str(args.base_model),
-        "sft_train_sha256": file_sha256(args.data_dir / "sft_train.jsonl"),
-        "sft_val_sha256": file_sha256(args.data_dir / "sft_val.jsonl"),
-        "precision": precision,
-        **{k: getattr(args, k) for k in RUN_FP_ARGS},
-    })
+    run_fp = fingerprint(run_fingerprint_config(
+        args, precision=precision, train_sha=file_sha256(args.data_dir / "sft_train.jsonl"),
+        val_sha=file_sha256(args.data_dir / "sft_val.jsonl")))
     backup_state = args.backup_dir / "state" / f"{args.ckpt_dir.name}_{state_dir.name}" if args.backup_dir else None
     backup_best = args.backup_dir / "checkpoints" / args.ckpt_dir.name / "best" if args.backup_dir else None
+    track_accounting: list[dict] = []
     if args.resume != "never" and restore_from_backup(state_dir, backup_state):
         print(f"Restored saved SFT state from {backup_state}", flush=True)
     loaded = None if args.resume == "never" else load_train_state(state_dir, expected_fingerprint=run_fp,
@@ -487,12 +729,14 @@ def main() -> None:
         raise SystemExit(f"--resume require: no complete saved state in {state_dir}")
     if loaded is not None:
         tensors, meta = loaded
+        start_epoch, start_pos = int(meta["epoch"]), int(meta["batch_start"])
+        global_step, running_loss = int(meta["global_step"]), float(meta["running_loss"])
+        if matched:
+            track_accounting = restore_track_accounting(meta, track_plan, global_step)
         restore_trainable(model, tensors["trainable"])
         optimizer.load_state_dict(tensors["optimizer"])
         scheduler.load_state_dict(tensors["scheduler"])
         set_torch_rng_state(tensors["torch_rng"])
-        start_epoch, start_pos = int(meta["epoch"]), int(meta["batch_start"])
-        global_step, running_loss = int(meta["global_step"]), float(meta["running_loss"])
         best_val, history = float(meta["best_val"]), meta["history"]
         best_saved = bool(meta.get("best_saved", bool(history) and best_val < float(history[0]["val_loss"])))
         if best_saved and resolve_checkpoint_dir(best_dir) is None and restore_from_backup(best_dir, backup_best):
@@ -509,13 +753,16 @@ def main() -> None:
         t0 = time.time()
 
     def _save_state(epoch_next: int, pos_next: int, run_loss: float) -> None:
+        meta = {"kind": "sft", "fingerprint": run_fp, "epoch": epoch_next, "batch_start": pos_next,
+                "global_step": global_step, "running_loss": run_loss, "best_val": best_val,
+                "best_saved": best_saved, "history": history, "elapsed_s": time.time() - t0}
+        if matched:
+            meta["track_accounting"] = track_accounting
         save_train_state(
             state_dir,
             tensors={"trainable": trainable_state(model), "optimizer": optimizer.state_dict(),
                      "scheduler": scheduler.state_dict(), "torch_rng": torch_rng_state()},
-            meta={"kind": "sft", "fingerprint": run_fp, "epoch": epoch_next, "batch_start": pos_next,
-                  "global_step": global_step, "running_loss": run_loss, "best_val": best_val,
-                  "best_saved": best_saved, "history": history, "elapsed_s": time.time() - t0},
+            meta=meta,
             saver=torch_saver,
         )
         msg = f"saved state (epoch {epoch_next}, step {global_step}) to {state_dir}"
@@ -544,7 +791,8 @@ def main() -> None:
     for epoch in range(start_epoch, args.epochs + 1):
         model.train()
         # Same order as the historical in-place reshuffle each epoch, but reproducible from the epoch number alone.
-        epoch_data = [train_data[i] for i in epoch_order(len(train_data), args.seed, epoch)]
+        order = epoch_order(len(train_data), args.seed, epoch)
+        epoch_data = [train_data[i] for i in order]
         optimizer.zero_grad(set_to_none=True)
         first = start_pos if epoch == start_epoch else 0
         if epoch != start_epoch:
@@ -553,16 +801,18 @@ def main() -> None:
         for batch_start in range(first, len(epoch_data), eff_batch):
             chunk = epoch_data[batch_start : batch_start + eff_batch]
             subs = [chunk[i : i + args.micro_batch] for i in range(0, len(chunk), args.micro_batch)]
-            weights = micro_batch_weights(
-                [sum(shifted_label_count(labs) for _, labs in sub) for sub in subs], args.loss_weighting)
-            step_loss = 0.0
-            for sub, w in zip(subs, weights):
-                ids, mask, labs = make_batch(sub, tokenizer.pad_token_id, device)
-                with amp():
-                    out = model(input_ids=ids, attention_mask=mask, labels=labs)
-                loss = out.loss.float() * w  # token mode: the step loss is the token mean over the whole step
-                loss.backward()
-                step_loss += float(loss.item())
+            if matched:
+                # Weights come from the rows actually in this step; they must equal the planned step exactly.
+                rec = matched_step_record(epoch, global_step + 1, batch_start,
+                                          order[batch_start : batch_start + eff_batch], train_data, train_tracks,
+                                          weights_by_track, ids=train_ids)
+                if global_step >= len(track_plan) or rec != track_plan[global_step]:
+                    raise RuntimeError(f"step {global_step + 1}: rows or weights differ from the planned step")
+                weights = rec["weights"]
+            else:
+                weights = micro_batch_weights(
+                    [sum(shifted_label_count(labs) for _, labs in sub) for sub in subs], args.loss_weighting)
+            step_loss = accumulate_weighted_backward(model, subs, weights, tokenizer.pad_token_id, device, amp)
 
             torch.nn.utils.clip_grad_norm_(opt_params, 1.0)
             optimizer.step()
@@ -570,6 +820,12 @@ def main() -> None:
             optimizer.zero_grad(set_to_none=True)
             global_step += 1
             running_loss += step_loss
+            if matched:
+                track_accounting.append(rec)
+                lab = rec["labels_by_track"]
+                print(f"  [track] step {global_step}: rows={len(rec['index'])} labels algo/context="
+                      f"{lab[TRACK_ALGORITHM]}/{lab[TRACK_CONTEXT]} denom={rec['denominator']:g} "
+                      f"context_share={100 * rec['contribution_by_track'][TRACK_CONTEXT]:.4f}%", flush=True)
             if (args.save_every_steps > 0 and global_step % args.save_every_steps == 0
                     and batch_start + eff_batch < len(epoch_data)):
                 _save_state(epoch, batch_start + eff_batch, running_loss)
@@ -587,7 +843,7 @@ def main() -> None:
         avg_train = running_loss / max(1, steps_per_epoch)
         print(f"Epoch {epoch} complete: train_loss={avg_train:.4f}, val_loss={val_loss:.4f}", flush=True)
         history.append({"epoch": epoch, "train_loss": round(avg_train, 4), "val_loss": round(val_loss, 4)})
-        if val_loss < best_val:
+        if not args.skip_public_eval and val_loss < best_val:
             best_val = val_loss
             _save_model(best_dir)
             best_saved = True
@@ -600,6 +856,35 @@ def main() -> None:
 
     final_dir = args.ckpt_dir / "final"
     _save_model(final_dir)
+
+    extra = {"sft_history": history, "sft_loss_weighting": args.loss_weighting, "precision": precision}
+    extra_files: list[str] = []
+    if args.base_revision is not None:
+        extra["base_revision"] = args.base_revision
+    if matched:
+        if track_accounting != track_plan:
+            raise RuntimeError("track accounting does not cover the planned steps")
+        acc_name = f"{args.tag}_track_accounting.json"
+        args.results_dir.mkdir(parents=True, exist_ok=True)
+        (args.results_dir / acc_name).write_text(json.dumps({
+            "version": TRACK_LOSS_VERSION, "weights": weights_by_track,
+            "sft_train_sha256": file_sha256(args.data_dir / "sft_train.jsonl"),
+            "seed": args.seed, "epochs": args.epochs, "micro_batch": args.micro_batch, "grad_accum": args.grad_accum,
+            "summary": summarize_matched_plan(track_accounting), "steps": track_accounting,
+        }, indent=1), encoding="utf-8")
+        extra["track_loss"] = {"version": TRACK_LOSS_VERSION, "weights": weights_by_track,
+                               "summary": summarize_matched_plan(track_accounting), "accounting_file": acc_name}
+        extra_files.append(acc_name)
+    if args.lora:
+        extra["lora"] = {"r": args.lora_r, "alpha": args.lora_alpha, "dropout": args.lora_dropout}
+
+    if args.skip_public_eval:
+        extra["sft_elapsed_min"] = round((time.time() - t0) / 60, 2)
+        finish_skipped_public_eval(tag=args.tag, base_model=args.base_model, final_dir=final_dir,
+                                   results_dir=args.results_dir, backup_dir=args.backup_dir,
+                                   ckpt_name=args.ckpt_dir.name, extra=extra, extra_files=extra_files)
+        print("PHASE2_SFT_DONE", flush=True)
+        return
 
     # Load best checkpoint for evaluation if saved (resolve atomic swap fallback .old if needed)
     resolved_best = resolve_checkpoint_dir(best_dir)
@@ -622,24 +907,13 @@ def main() -> None:
         results_dir=args.results_dir,
         workers=args.workers,
     )
-    rep["sft_history"] = history
-    rep["sft_loss_weighting"] = args.loss_weighting
-    rep["precision"] = precision
+    rep.update(extra)
     rep["sft_elapsed_min"] = round((time.time() - t0) / 60, 2)
-    if args.lora:
-        rep["lora"] = {"r": args.lora_r, "alpha": args.lora_alpha, "dropout": args.lora_dropout}
     (args.results_dir / f"{args.tag}.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
 
     if args.backup_dir:
-        res_dst = args.backup_dir / "results"
-        res_dst.mkdir(parents=True, exist_ok=True)
-        for name in (f"{args.tag}.json", f"{args.tag}_summary.md"):
-            p = args.results_dir / name
-            if p.exists():
-                shutil.copy2(p, res_dst / name)
-        ckpt_dst = args.backup_dir / "checkpoints" / args.ckpt_dir.name / eval_name
-        ok, msg = safe_mirror(eval_dir, ckpt_dst)
-        print(("" if ok else "[WARN] ") + msg + ("" if ok else f"; checkpoint kept at {eval_dir}"), flush=True)
+        backup_results(args.results_dir, args.backup_dir, [f"{args.tag}.json", f"{args.tag}_summary.md", *extra_files],
+                       eval_dir, args.backup_dir / "checkpoints" / args.ckpt_dir.name / eval_name)
 
     print("PHASE2_SFT_DONE", flush=True)
 

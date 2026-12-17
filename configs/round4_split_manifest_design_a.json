@@ -1,0 +1,142 @@
+{
+  "schema_version": "round4.split_manifest.design_a.v1",
+  "status": "rules_frozen_pre_assignment",
+  "created_utc": "2026-12-15T22:53:34.684398+00:00",
+  "rules_frozen": true,
+  "families_frozen": false,
+  "families_frozen_utc": null,
+  "assignment_rules": {
+    "algorithm": "sha256_stratified_exact_track_quota_v2",
+    "salt": "swiftcoder-round4-design-a-v1",
+    "stratify_by": [
+      "track (exact quota)",
+      "category (largest remainder within track)"
+    ],
+    "quotas": {
+      "private_dev_target": 50,
+      "sealed_test_target": 50,
+      "per_track": {
+        "private_dev": {
+          "algo_unit": 25,
+          "context_unit": 25
+        },
+        "sealed_test": {
+          "algo_unit": 25,
+          "context_unit": 25
+        }
+      },
+      "exact": true,
+      "borrow_across_tracks": false,
+      "stop_on_shortage": true
+    },
+    "family_grouping": [
+      "explicit_family_id",
+      "lineage_keys(base_family_id,root_id,parent_id,origin_id,source_id)",
+      "derivation_suffix_normalization(v,var,variant,repair,fix,ctxsplit,split,copy,dup,w)",
+      "union_find_content_collision(exact_hashes,prompt_6grams,prompt_jaccard,prompt_containment,code_7grams,code_5gram_containment,decl_signatures)",
+      "both_raw_views(sft,rl)_clustered_together"
+    ],
+    "holdout_eligibility": {
+      "require_independent_verification": true,
+      "exclude_repaired_tasks": true,
+      "exclude_train_only_tasks": true,
+      "exclude_public_eval_overlap": true,
+      "exclude_prior_v3_overlap": true,
+      "require_explicit_member_flags": {
+        "independently_verified": true,
+        "repaired": false,
+        "train_only": false
+      },
+      "exclude_holdout_eligible_false": true,
+      "require_single_track_family": true,
+      "require_paired_views": [
+        "sft",
+        "rl"
+      ],
+      "require_paired_view_agreement": [
+        "family_id",
+        "track",
+        "category",
+        "train_only",
+        "holdout_eligible",
+        "independently_verified",
+        "repaired"
+      ],
+      "applies_to_every_member_in_every_view": true
+    },
+    "holdout_isolation": {
+      "forbidden_purposes": [
+        "sft_train",
+        "rl_train",
+        "repair_train",
+        "calibration",
+        "teacher_prompt",
+        "context_split_train"
+      ],
+      "freeze_ids_before_augmentation": true,
+      "sealed_excluded_from_all_trainer_inputs": true,
+      "sft_validation": "private_dev canonical representatives only"
+    },
+    "holdout_representatives": {
+      "per_family": 1,
+      "rule": "lowest member id; both views present",
+      "bind_view_sha256": true
+    }
+  },
+  "sealed_guard": {
+    "sealed_eval_locked": true,
+    "allow_sealed_scoring": false,
+    "max_sealed_evaluations": 1,
+    "requires_astra_finalist_lock": true
+  },
+  "eval_config": {
+    "path": "configs/round4_eval_config_v2.json",
+    "config_hash": "c695799baa508b45a9c72a4207443919c0a8c3739fe1b38658cfac5a212d75d7",
+    "role": "base scoring policy; configs/round4_eval_config_design_a.json binds this rules_hash"
+  },
+  "reference_corpora": {
+    "public_eval": {
+      "baseline_prompts": {
+        "path": "data/eval/baseline_prompts.jsonl",
+        "rows": 183,
+        "sha256": "99a3d5ac4cabc35e1d8786f2bc782e88a08778733ddf3df4f1b83ea2daf4c5be"
+      },
+      "humaneval_swift": {
+        "path": "data/eval/humaneval_swift.jsonl",
+        "rows": 158,
+        "sha256": "155f62416db89820af49fb9be004b6c4b2be74d8e7a708d606c21cd3b9c75683"
+      },
+      "swifteval": {
+        "path": "data/eval/swifteval/problems.jsonl",
+        "rows": 28,
+        "sha256": "9227528161db29a5b9723ff6e2676a3ee20760d99f4106581dd8337d88965ebb"
+      }
+    },
+    "prior_v3": {
+      "v3_deepseek_rl": {
+        "path": "data/synth/round3/r3_deepseek_rl.jsonl",
+        "rows": 794,
+        "sha256": "e6b21c61aeac9286cb7ebc0dc180b769ce410362feb63046cd04e6ef9d797603"
+      },
+      "v3_deepseek_sft": {
+        "path": "data/synth/round3/r3_deepseek_sft.jsonl",
+        "rows": 794,
+        "sha256": "9c83d4d412ddca382e61353aafbfe9a11fa4290c329fa676ca4bc25bfe3fb711"
+      }
+    }
+  },
+  "population_report": null,
+  "split_counts": {
+    "private_dev": 0,
+    "sealed_test": 0,
+    "train": 0
+  },
+  "stratum_counts": {},
+  "families": {},
+  "predecessor": {
+    "manifest_path": "configs/round4_split_manifest.json",
+    "manifest_hash": "86727ed20ea0d847dafd7ff5ebad733d24c7b740a0db872e4b636f82178b0c6b"
+  },
+  "rules_hash": "3755963db9a4d8ec791c68241abf60e69470fcc40e4944bacf36f934548f57d7",
+  "manifest_hash": "05e507dcc8e6cc4e76e32e7e6a96ee6e1cd482b9d5a2b4ce85b5c33524b6899e"
+}

@@ -13,6 +13,11 @@ v2 is a separate, versioned config that
 - writes `round4.eval_report.v2` reports that record the config and policy hashes, and refuses promotion
   comparisons or selection when either hash is absent or mismatched.
 
+Design A (`configs/round4_eval_config_design_a.json`) is a further versioned config derived from v2. It keeps the
+v2 marker policy, decoding, seeds, gates and sealed lock unchanged, and binds the Design A split rules by their
+population-invariant `rules_hash` (`configs/round4_split_manifest_design_a.json`). Its reports use their own schema,
+carry that rules hash, and are refused when any of config, policy or rules hash is absent or mismatched.
+
 All generated Swift still compiles and runs only inside `eval.sandbox`. The sealed test set stays locked.
 """
 
@@ -25,6 +30,7 @@ import json
 import re
 import secrets
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,7 +40,16 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from data_gen.round4_split import SealedEvalLockedError, verify_manifest_integrity
+from data_gen.round4_split import (
+    DESIGN_A_MANIFEST_PATH,
+    DESIGN_A_SCHEMA_VERSION,
+    DESIGN_A_TRACK_QUOTAS,
+    SealedEvalLockedError,
+    SplitManifestError,
+    design_a_row_sha256,
+    verify_design_a_manifest,
+    verify_manifest_integrity,
+)
 from eval.benchmarks import MARKER_PREFIXES, extract_code, strip_thinking
 from eval.round4_eval import (
     EVAL_CONFIG_SCHEMA_VERSION as V1_SCHEMA_VERSION,
@@ -56,6 +71,10 @@ V1_CONFIG_HASH = "e698c8361dd3b083652e7b0685a939cf98cbca99936f8d8c7a148405ab3c31
 SPLIT_MANIFEST_PATH = "configs/round4_split_manifest.json"
 SPLIT_MANIFEST_HASH = "86727ed20ea0d847dafd7ff5ebad733d24c7b740a0db872e4b636f82178b0c6b"
 V2_CONFIG_PATH = "configs/round4_eval_config_v2.json"
+V2_CONFIG_HASH = "c695799baa508b45a9c72a4207443919c0a8c3739fe1b38658cfac5a212d75d7"
+DESIGN_A_CONFIG_SCHEMA_VERSION = "round4.eval_config.design_a.v1"
+DESIGN_A_REPORT_SCHEMA_VERSION = "round4.eval_report.design_a.v1"
+DESIGN_A_CONFIG_PATH = "configs/round4_eval_config_design_a.json"
 
 MARKER_PREFIX = "__SWIFT_UNIT_PASS"
 MARKER_ENTROPY_BYTES = 16  # 128 bits
@@ -81,6 +100,9 @@ MARKER_POLICY_V2: dict[str, Any] = {
 _V1_COMPILER_MARKER_KEYS = ("unit_pass_marker", "public_pass_marker")
 _V2_ONLY_KEYS = ("marker_policy", "marker_policy_hash", "provenance", "report_binding")
 _UNCOMPARED_KEYS = ("schema_version", "created_utc", "config_hash", "compiler") + _V2_ONLY_KEYS
+# Sections the Design A config may change relative to the frozen v2 config. Everything else must equal v2 exactly.
+_DESIGN_A_CHANGED_KEYS = ("schema_version", "created_utc", "config_hash", "provenance", "report_binding",
+                          "holdout_quotas")
 
 
 class ReportBindingError(ValueError):
@@ -212,10 +234,16 @@ def assert_split_allowed_for_scoring_v2(
     *,
     repo: Path = REPO,
 ) -> None:
-    """Fail-closed guard preventing evaluation of sealed_test under the v2 policy."""
-    verify_eval_config_v2(eval_config, require_sealed_locked=False, repo=repo)
+    """Fail-closed guard preventing evaluation of sealed_test under the v2 or Design A policy."""
+    verify_scoring_config(eval_config, require_sealed_locked=False, repo=repo)
     if manifest is not None:
         verify_manifest_integrity(manifest, verify_reference_files=False)
+        if is_design_a_config(eval_config):
+            try:
+                verify_design_a_manifest(
+                    manifest, expected_rules_hash=eval_config["provenance"]["split_rules_hash"])
+            except SplitManifestError as e:
+                raise ReportBindingError(f"Manifest does not match the Design A scoring config: {e}") from e
     if split_name == "sealed_test":
         sealed_cfg = (eval_config.get("decoding") or {}).get("sealed_test") or {}
         if sealed_cfg.get("locked", True) or not sealed_cfg.get("allow_scoring", False):
@@ -223,6 +251,141 @@ def assert_split_allowed_for_scoring_v2(
         guard = (manifest or {}).get("sealed_guard") or {}
         if manifest is None or guard.get("sealed_eval_locked", True) or not guard.get("allow_sealed_scoring", False):
             raise SealedEvalLockedError("Refusing to evaluate sealed_test: manifest sealed_guard is locked or absent.")
+
+
+# ---------------------------------------------------------------------------------------------- Design A
+
+
+def is_design_a_config(config: dict[str, Any]) -> bool:
+    return config.get("schema_version") == DESIGN_A_CONFIG_SCHEMA_VERSION
+
+
+def verify_scoring_config(config: dict[str, Any], *, require_sealed_locked: bool = True, repo: Path = REPO) -> None:
+    """Verify a v2 or Design A scoring config by its schema; anything else is refused."""
+    if is_design_a_config(config):
+        verify_eval_config_design_a(config, require_sealed_locked=require_sealed_locked, repo=repo)
+    else:
+        verify_eval_config_v2(config, require_sealed_locked=require_sealed_locked, repo=repo)
+
+
+def load_design_a_provenance(repo: Path = REPO) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Load and verify the frozen v2 config and the Design A rules manifest (scaffold or populated)."""
+    v2 = _read_json(repo / V2_CONFIG_PATH)
+    verify_eval_config_v2(v2, require_sealed_locked=True, repo=repo)
+    if v2.get("config_hash") != V2_CONFIG_HASH:
+        raise EvalConfigError(f"Frozen v2 eval config hash changed: {v2.get('config_hash')!r}")
+    manifest = _read_json(repo / DESIGN_A_MANIFEST_PATH)
+    try:
+        verify_design_a_manifest(manifest)
+    except SplitManifestError as e:
+        raise EvalConfigError(f"Design A split rules failed verification: {e}") from e
+    eval_bind = manifest.get("eval_config") or {}
+    if eval_bind.get("config_hash") != V2_CONFIG_HASH or eval_bind.get("path") != V2_CONFIG_PATH:
+        raise EvalConfigError("Design A split rules are not based on the frozen v2 eval config")
+    return v2, manifest
+
+
+def build_eval_config_design_a(v2: dict[str, Any], manifest: dict[str, Any]) -> dict[str, Any]:
+    """Derive the Design A config from verified v2: only provenance, report binding and quotas change."""
+    cfg = copy.deepcopy(v2)
+    cfg.pop("config_hash", None)
+    cfg["schema_version"] = DESIGN_A_CONFIG_SCHEMA_VERSION
+    cfg["created_utc"] = datetime.now(timezone.utc).isoformat()
+    cfg["provenance"] = {
+        "base_config_path": V2_CONFIG_PATH,
+        "base_config_hash": v2["config_hash"],
+        "v1_config_hash": V1_CONFIG_HASH,
+        "legacy_split_manifest_hash": SPLIT_MANIFEST_HASH,
+        "split_rules_path": DESIGN_A_MANIFEST_PATH,
+        "split_rules_schema_version": DESIGN_A_SCHEMA_VERSION,
+        "split_rules_hash": manifest["rules_hash"],
+        "inherits_v2_sections_unchanged": True,
+    }
+    cfg["report_binding"] = {
+        "report_schema_version": DESIGN_A_REPORT_SCHEMA_VERSION,
+        "require_matching_config_hash": True,
+        "require_matching_marker_policy_hash": True,
+        "require_matching_split_rules_hash": True,
+        "require_canonical_private_dev_representatives": True,
+        "applies_to": ["compare_private_dev_reports_v2", "select_best_candidate_v2"],
+    }
+    cfg["holdout_quotas"] = {"per_track": copy.deepcopy(DESIGN_A_TRACK_QUOTAS), "representatives_per_family": 1}
+    cfg["config_hash"] = compute_eval_config_v2_hash(cfg)
+    return cfg
+
+
+def verify_eval_config_design_a(
+    config: dict[str, Any],
+    *,
+    require_sealed_locked: bool = True,
+    repo: Path = REPO,
+) -> None:
+    """Fail-closed validation of the Design A config and its binding to v2 and the Design A rules hash."""
+    if not is_design_a_config(config):
+        raise EvalConfigError(f"Unsupported Design A eval config schema: {config.get('schema_version')!r}")
+    if not config.get("frozen"):
+        raise EvalConfigError("Design A eval config is not marked frozen=True")
+    expected, actual = config.get("config_hash"), compute_eval_config_v2_hash(config)
+    if not expected or expected != actual:
+        raise EvalConfigError(f"Design A eval config hash mismatch: expected={expected!r}, actual={actual!r}")
+    if config.get("marker_policy") != MARKER_POLICY_V2 or (
+            config.get("marker_policy_hash") != compute_marker_policy_hash(MARKER_POLICY_V2)):
+        raise EvalConfigError("Design A marker policy differs from the v2 policy implemented in code")
+
+    v2, manifest = load_design_a_provenance(repo)
+    for k in sorted(set(v2) | set(config)):
+        if k not in _DESIGN_A_CHANGED_KEYS and v2.get(k) != config.get(k):
+            raise EvalConfigError(f"Design A section '{k}' differs from the frozen v2 config")
+
+    prov = config.get("provenance") or {}
+    want = {
+        "base_config_path": V2_CONFIG_PATH, "base_config_hash": V2_CONFIG_HASH, "v1_config_hash": V1_CONFIG_HASH,
+        "legacy_split_manifest_hash": SPLIT_MANIFEST_HASH, "split_rules_path": DESIGN_A_MANIFEST_PATH,
+        "split_rules_schema_version": DESIGN_A_SCHEMA_VERSION, "split_rules_hash": manifest["rules_hash"],
+        "inherits_v2_sections_unchanged": True,
+    }
+    if prov != want:
+        raise EvalConfigError("Design A provenance is not bound to frozen v2 and the on-disk Design A rules hash")
+    binding = config.get("report_binding") or {}
+    if (binding.get("report_schema_version") != DESIGN_A_REPORT_SCHEMA_VERSION
+            or not all(binding.get(k) for k in ("require_matching_config_hash", "require_matching_marker_policy_hash",
+                                                "require_matching_split_rules_hash",
+                                                "require_canonical_private_dev_representatives"))):
+        raise EvalConfigError("Design A report binding must require matching config, policy and rules hashes")
+    if config.get("holdout_quotas") != {"per_track": DESIGN_A_TRACK_QUOTAS, "representatives_per_family": 1}:
+        raise EvalConfigError("Design A holdout quotas differ from the implemented 25/25 per split")
+
+    sealed = (config.get("decoding") or {}).get("sealed_test") or {}
+    if require_sealed_locked and (not sealed.get("locked", False) or sealed.get("allow_scoring", False)):
+        raise EvalConfigError("sealed_test must remain locked=True and allow_scoring=False")
+
+
+def _check_design_a_completions(completions: list[dict[str, Any]], manifest: dict[str, Any] | None,
+                                problems_by_id: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Design A scores one canonical representative per private_dev family, from a populated manifest only."""
+    if manifest is None or manifest.get("families_frozen") is not True:
+        raise ReportBindingError("Design A scoring requires the populated Design A manifest")
+    reps = {meta["canonical_holdout_member_id"]: fid for fid, meta in manifest["families"].items()
+            if meta["split"] == "private_dev"}
+    for c in completions:
+        tid, fid = str(c.get("task_id") or ""), str(c.get("family_id") or "")
+        if tid not in reps:
+            raise ReportBindingError(f"Completion task '{tid}' is not a canonical private_dev representative")
+        if fid and fid != reps[tid]:
+            raise ReportBindingError(f"Completion task '{tid}' names family '{fid}', manifest says '{reps[tid]}'")
+        prob = problems_by_id.get(tid)
+        meta = manifest["families"][reps[tid]]
+        if not prob or prob.get("id") != tid:
+            raise ReportBindingError(f"Missing or mislabelled Design A problem '{tid}'")
+        # The dev loader may replace the source family with its canonical component.
+        sources = meta["source_family_ids"] if prob.get("family_id") == reps[tid] else [prob.get("family_id")]
+        if not any(design_a_row_sha256(prob | {"family_id": source}) == meta["representative_sha256"]["rl"]
+                   for source in sources):
+            raise ReportBindingError(f"Problem '{tid}' differs from the frozen dev representative")
+        for key in ("track", "category"):
+            if c.get(key) and c[key] != prob.get(key):
+                raise ReportBindingError(f"Completion task '{tid}' disagrees with its problem on {key}")
+    return reps
 
 
 # ---------------------------------------------------------------------------------------------- markers
@@ -284,6 +447,8 @@ def score_private_dev_completions_v2(
         raise ValueError("No completions provided to score")
 
     manifest_fams = (manifest or {}).get("families") or {}
+    dev_families = (_check_design_a_completions(completions, manifest, problems_by_id)
+                    if is_design_a_config(eval_config) else {})
     for c in completions:
         if c.get("split") == "sealed_test":
             raise SealedEvalLockedError(f"Completion for task '{c.get('task_id')}' is tagged sealed_test")
@@ -300,7 +465,7 @@ def score_private_dev_completions_v2(
         prob = problems_by_id[tid]
         base = {
             "task_id": tid,
-            "family_id": str(row.get("family_id") or prob.get("family_id") or ""),
+            "family_id": str(dev_families.get(tid) or row.get("family_id") or prob.get("family_id") or ""),
             "track": str(row.get("track") or prob.get("track")
                          or ("context_unit" if prob.get("context") else "algo_unit")),
             "category": str(row.get("category") or prob.get("category") or "uncategorized"),
@@ -383,8 +548,8 @@ def summarize_task_outcomes_v2(
         }
         for s, rows in sorted(by_seed.items(), key=lambda kv: int(kv[0]))
     }
-    return {
-        "schema_version": EVAL_REPORT_V2_SCHEMA_VERSION,
+    report = {
+        "schema_version": eval_config["report_binding"]["report_schema_version"],
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "tag": tag,
         "model_id": model_id,
@@ -400,20 +565,33 @@ def summarize_task_outcomes_v2(
         "by_category": {k: _aggregate_slice(v) for k, v in sorted(by_category.items())},
         "task_outcomes": outcomes,
     }
+    if is_design_a_config(eval_config):
+        report["split_rules_hash"] = eval_config["provenance"]["split_rules_hash"]
+    return report
 
 
 def verify_report_binding(report: dict[str, Any], eval_config: dict[str, Any]) -> None:
     """Reject a report whose schema, config hash or marker policy hash is absent or mismatched."""
     name = report.get("tag", "<untagged>")
-    if report.get("schema_version") != EVAL_REPORT_V2_SCHEMA_VERSION:
-        raise ReportBindingError(f"Report '{name}' is not a {EVAL_REPORT_V2_SCHEMA_VERSION} report")
-    for key, expected in (("eval_config_hash", eval_config.get("config_hash")),
-                          ("marker_policy_hash", eval_config.get("marker_policy_hash"))):
+    schema = (eval_config.get("report_binding") or {}).get("report_schema_version") or EVAL_REPORT_V2_SCHEMA_VERSION
+    if report.get("schema_version") != schema:
+        raise ReportBindingError(f"Report '{name}' is not a {schema} report")
+    keys = [("eval_config_hash", eval_config.get("config_hash")),
+            ("marker_policy_hash", eval_config.get("marker_policy_hash"))]
+    if is_design_a_config(eval_config):
+        keys.append(("split_rules_hash", (eval_config.get("provenance") or {}).get("split_rules_hash")))
+    for key, expected in keys:
         got = report.get(key)
         if not got or not expected or got != expected:
             raise ReportBindingError(f"Report '{name}' {key} is absent or mismatched: {got!r} != {expected!r}")
     if report.get("split") != "private_dev":
         raise ReportBindingError(f"Report '{name}' is not a private_dev report")
+
+
+def _require_same_dev_tasks(reports: list[dict[str, Any]]) -> None:
+    coverage = {frozenset(str(o["task_id"]) for o in r["task_outcomes"]) for r in reports}
+    if len(coverage) > 1:
+        raise ReportBindingError("Design A reports must cover the same dev tasks")
 
 
 def compare_private_dev_reports_v2(
@@ -423,10 +601,12 @@ def compare_private_dev_reports_v2(
     eval_config: dict[str, Any],
     repo: Path = REPO,
 ) -> dict[str, Any]:
-    """v1 promotion gates, applied only to reports bound to this v2 config and marker policy."""
-    verify_eval_config_v2(eval_config, require_sealed_locked=False, repo=repo)
+    """v1 promotion gates, applied only to reports bound to this v2 (or Design A) config and marker policy."""
+    verify_scoring_config(eval_config, require_sealed_locked=False, repo=repo)
     verify_report_binding(candidate_report, eval_config)
     verify_report_binding(baseline_report, eval_config)
+    if is_design_a_config(eval_config):
+        _require_same_dev_tasks([candidate_report, baseline_report])
 
     boot_cfg = eval_config["scoring"]["paired_bootstrap"]
     gates = eval_config["scoring"]["promotion_gates"]
@@ -470,10 +650,169 @@ def compare_private_dev_reports_v2(
 def select_best_candidate_v2(
     reports: list[dict[str, Any]], *, eval_config: dict[str, Any], repo: Path = REPO
 ) -> dict[str, Any]:
-    verify_eval_config_v2(eval_config, require_sealed_locked=False, repo=repo)
+    verify_scoring_config(eval_config, require_sealed_locked=False, repo=repo)
     for r in reports:
         verify_report_binding(r, eval_config)
+    if is_design_a_config(eval_config):
+        _require_same_dev_tasks(reports)
     return select_best_candidate(reports)
+
+
+# ---------------------------------------------------------------------------------------------- Design A arms
+
+DESIGN_A_ARM_RULE = "design_a_arm_v1"
+
+
+def check_completion_coverage(completions: list[dict[str, Any]], problem_ids: set[str] | list[str],
+                              eval_config: dict[str, Any]) -> None:
+    """Every dev task × configured decoding seed × sample index exactly once, and nothing else."""
+    dec = eval_config["decoding"]["private_dev"]
+    n = int(dec["samples_per_problem_per_seed"])
+    want = Counter((int(s), str(t), k) for s in dec["seeds"] for t in problem_ids for k in range(n))
+    try:
+        got = Counter((int(c["seed"]), str(c["task_id"]), int(c.get("sample_idx", 0))) for c in completions)
+    except (KeyError, TypeError, ValueError) as e:
+        raise ReportBindingError(f"completion rows lack seed, task_id or sample_idx: {e}")
+    if got != want:
+        missing, extra = sum((want - got).values()), sum((got - want).values())
+        raise ReportBindingError(f"completions must cover each dev task x seed x sample exactly once "
+                                 f"({missing} missing, {extra} extra or duplicated)")
+
+
+def compare_design_a_arms(
+    treatment_report: dict[str, Any],
+    control_report: dict[str, Any],
+    *,
+    eval_config: dict[str, Any],
+    repo: Path = REPO,
+) -> dict[str, Any]:
+    """The preregistered treatment-vs-control rule (results/round4_design_a_sft_results.md), not a promotion gate.
+
+    Prefer treatment only if, on every decoding seed, overall pass@1 and context compile rate are higher and
+    algorithm pass@1 is not lower (0 pp allowed loss), and the overall gain stays positive when any one dev family
+    is dropped. Otherwise retain control. Promotion against the released baseline is `compare_private_dev_reports_v2`.
+    """
+    if not is_design_a_config(eval_config):
+        raise ReportBindingError("the arm rule applies to Design A reports only")
+    base = compare_private_dev_reports_v2(treatment_report, control_report, eval_config=eval_config, repo=repo)
+    per_seed: dict[str, dict[str, Any]] = {}
+    for s, g in base["per_seed_gates"].items():
+        ok = (g["dev_pass_at_1_delta_pp"] > 0 and g["context_compile_delta_pp"] > 0
+              and g["algo_pass_at_1_delta_pp"] >= 0)
+        per_seed[s] = {k: g[k] for k in ("dev_pass_at_1_delta_pp", "context_compile_delta_pp",
+                                          "algo_pass_at_1_delta_pp")} | {"seed_rule_passed": ok}
+    lofo = base["leave_one_family_out"]
+    survives = lofo["min_lofo_delta_pp"] > 0
+    prefer = bool(per_seed) and all(v["seed_rule_passed"] for v in per_seed.values()) and survives
+    return {
+        "rule": DESIGN_A_ARM_RULE,
+        "treatment_tag": treatment_report["tag"],
+        "control_tag": control_report["tag"],
+        "eval_config_hash": base["eval_config_hash"],
+        "marker_policy_hash": base["marker_policy_hash"],
+        "split_rules_hash": eval_config["provenance"]["split_rules_hash"],
+        "overall_pass_at_1_bootstrap": base["overall_pass_at_1_bootstrap"],
+        "leave_one_family_out": lofo,
+        "gain_survives_any_one_family_dropped": survives,
+        "per_seed": per_seed,
+        "arm_decision": "prefer_treatment" if prefer else "retain_control",
+        "is_promotion_decision": False,
+    }
+
+
+def _aggregate_view(report: dict[str, Any]) -> dict[str, Any]:
+    """Aggregates only (no task or family identifiers) for terminal output."""
+    def pick(sl: dict[str, Any]) -> dict[str, Any]:
+        return {k: sl[k] for k in ("tasks", "samples", "pass_at_1", "compile_rate", "statuses")}
+    return {"tag": report["tag"], "overall": pick(report["overall"]),
+            "by_seed": {s: {k: pick(v[k]) for k in ("overall", "context_unit", "algo_unit")}
+                        for s, v in report["by_seed"].items()}}
+
+
+def _load_scoring_inputs(args) -> tuple[dict[str, Any], dict[str, Any], dict[str, dict[str, Any]]]:
+    from data_gen import round4_dataset_builder as B
+    from eval.round4_design_a_dev import load_dev_problems
+    cfg = _read_json(args.config)
+    verify_eval_config_design_a(cfg, require_sealed_locked=True)
+    manifest = B.load_design_a_manifest(args.split_manifest, args.config)
+    return cfg, manifest, load_dev_problems(args.problems, manifest)
+
+
+def _check_generation_meta(meta: dict[str, Any], cfg: dict[str, Any], manifest: dict[str, Any],
+                           problems_path: Path) -> None:
+    from data_gen.round4_dataset_builder import sha256_bytes
+    from scripts.round4_dev_generate import GEN_SCHEMA_VERSION, SAMPLER, SEED_DOMAIN, fingerprint
+    if meta.get("fingerprint") != fingerprint({k: v for k, v in meta.items() if k != "fingerprint"}):
+        raise ReportBindingError("invalid generation fingerprint")
+    weights = (meta.get("model_files_sha256") or {}).get("model.safetensors")
+    if not isinstance(weights, str) or len(weights) != 64 or any(c not in "0123456789abcdef" for c in weights):
+        raise ReportBindingError("missing or invalid model.safetensors SHA-256")
+    expect = {"schema_version": GEN_SCHEMA_VERSION, "sampler": SAMPLER, "seed_domain": SEED_DOMAIN,
+              "eval_config_hash": cfg["config_hash"], "split_rules_hash": cfg["provenance"]["split_rules_hash"],
+              "manifest_hash": manifest["manifest_hash"], "problems_sha256": sha256_bytes(problems_path.read_bytes()),
+              "decoding": cfg["decoding"]["private_dev"]}
+    for k, v in expect.items():
+        if meta.get(k) != v:
+            raise ReportBindingError(f"generation metadata {k} does not match the scoring inputs")
+
+
+def _cmd_score_dev(args) -> None:
+    import subprocess
+    from eval.round4_design_a_dev import check_private_out, write_private
+    cfg, manifest, problems = _load_scoring_inputs(args)
+    check_private_out(args.out)
+    from scripts.round4_dev_generate import completion_hash
+    if not 1 <= args.workers <= 4:
+        raise ReportBindingError("score-dev requires 1 to 4 workers")
+    completions = [json.loads(line) for line in args.completions.read_bytes().splitlines()
+                   if line.strip()]
+    check_completion_coverage(completions, set(problems), cfg)
+    meta_path = args.completions.with_name(args.completions.name + ".meta.json")
+    if not meta_path.is_file():
+        raise ReportBindingError(f"missing generation metadata {meta_path.name}")
+    meta = _read_json(meta_path)
+    _check_generation_meta(meta, cfg, manifest, args.problems)
+    if meta.get("tag") != args.tag:
+        raise ReportBindingError(f"generation tag {meta.get('tag')!r} != --tag {args.tag!r}")
+    if any(c.get("completion_sha256") != completion_hash(c, meta["fingerprint"]) for c in completions):
+        raise ReportBindingError("completion content or generation fingerprint mismatch")
+    model_id = f"{meta['tag']}@{meta['model_files_sha256']['model.safetensors']}"
+    image = cfg["compiler"]["docker_image"]
+    # Never let Docker pull: the pinned digest must already be local.
+    if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode != 0:
+        raise SystemExit(f"pinned Swift image {image} is not available locally; refusing to pull")
+    with CompilePool(workers=args.workers, image=image,
+                     compile_timeout_s=int(cfg["compiler"]["compile_timeout_s"])) as pool:
+        report = score_private_dev_completions_v2(
+            completions, problems, eval_config=cfg, manifest=manifest, split_name="private_dev", pool=pool,
+            backend="docker", tag=args.tag, model_id=model_id)
+    report["generation"] = {k: meta[k] for k in (
+        "fingerprint", "model_files_sha256", "device", "dtype", "versions", "manifest_hash", "problems_sha256",
+        "sampler", "seed_domain")}
+    write_private(args.out, (json.dumps(report, indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode())
+    print(json.dumps(_aggregate_view(report), indent=1))
+
+
+def _cmd_compare(args) -> None:
+    from eval.round4_design_a_dev import write_private
+    cfg = _read_json(args.config)
+    a, b = _read_json(args.first), _read_json(args.second)
+    verify_eval_config_design_a(cfg, require_sealed_locked=True)
+    for key in ("manifest_hash", "problems_sha256", "device", "dtype", "versions", "sampler", "seed_domain"):
+        if key not in a.get("generation", {}) or a["generation"][key] != b.get("generation", {}).get(key):
+            raise ReportBindingError(f"unmatched generation settings: {key}")
+    for report in (a, b):
+        check_completion_coverage(report["task_outcomes"], set(report["overall"]["per_task_pass_rate"]), cfg)
+    if args.cmd == "compare-arms":
+        result = compare_design_a_arms(a, b, eval_config=cfg)
+    else:
+        result = compare_private_dev_reports_v2(a, b, eval_config=cfg)
+    if args.out:
+        write_private(args.out, (json.dumps(result, indent=1, sort_keys=True) + "\n").encode())
+    shown = {k: v for k, v in result.items() if k != "leave_one_family_out"}
+    shown["leave_one_family_out"] = {k: v for k, v in result["leave_one_family_out"].items()
+                                     if k != "most_influential_family_id"}
+    print(json.dumps(shown, indent=1))
 
 
 def main() -> None:
@@ -483,7 +822,50 @@ def main() -> None:
     init_p.add_argument("--out", type=Path, default=REPO / V2_CONFIG_PATH)
     ver_p = sub.add_parser("verify-config", help="Verify the v2 config, policy and provenance binding.")
     ver_p.add_argument("--config", type=Path, default=REPO / V2_CONFIG_PATH)
+    da_p = sub.add_parser("init-design-a-config", help="Write the Design A config from v2 and the Design A rules.")
+    da_p.add_argument("--out", type=Path, default=REPO / DESIGN_A_CONFIG_PATH)
+    dv_p = sub.add_parser("verify-design-a-config", help="Verify the Design A config and its bindings.")
+    dv_p.add_argument("--config", type=Path, default=REPO / DESIGN_A_CONFIG_PATH)
+    sc_p = sub.add_parser("score-dev", help="Score Design A private-dev completions in the pinned Docker sandbox.")
+    sc_p.add_argument("--completions", type=Path, required=True)
+    sc_p.add_argument("--problems", type=Path, required=True)
+    sc_p.add_argument("--split-manifest", type=Path, required=True)
+    sc_p.add_argument("--config", type=Path, default=REPO / DESIGN_A_CONFIG_PATH)
+    sc_p.add_argument("--tag", required=True)
+    sc_p.add_argument("--out", type=Path, required=True, help="private (git-ignored) report path")
+    sc_p.add_argument("--workers", type=int, default=4)
+    for name, first, second, help_ in (
+            ("compare-arms", "--treatment", "--control", "Preregistered Design A treatment-vs-control rule."),
+            ("promote", "--candidate", "--baseline", "Frozen promotion gates against the released baseline.")):
+        p = sub.add_parser(name, help=help_)
+        p.add_argument(first, dest="first", type=Path, required=True)
+        p.add_argument(second, dest="second", type=Path, required=True)
+        p.add_argument("--config", type=Path, default=REPO / DESIGN_A_CONFIG_PATH)
+        p.add_argument("--out", type=Path, help="optional private (git-ignored) result path")
     args = ap.parse_args()
+
+    if args.cmd == "score-dev":
+        _cmd_score_dev(args)
+        return
+    if args.cmd in ("compare-arms", "promote"):
+        _cmd_compare(args)
+        return
+
+    if args.cmd in ("init-design-a-config", "verify-design-a-config"):
+        if args.cmd == "init-design-a-config":
+            if args.out.exists():
+                raise SystemExit(f"Refusing to overwrite Design A config: {args.out}")
+            cfg = build_eval_config_design_a(*load_design_a_provenance())
+            verify_eval_config_design_a(cfg, require_sealed_locked=True)
+            args.out.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            path = args.out
+        else:
+            cfg = _read_json(args.config)
+            verify_eval_config_design_a(cfg, require_sealed_locked=True)
+            path = args.config
+        print(f"Design A eval config OK: {path} (hash={cfg['config_hash'][:16]}, "
+              f"rules={cfg['provenance']['split_rules_hash'][:16]})")
+        return
 
     if args.cmd == "init-config":
         if args.out.exists():

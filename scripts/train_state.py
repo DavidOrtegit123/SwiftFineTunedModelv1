@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import random
 import shutil
@@ -189,6 +190,28 @@ def micro_batch_weights(token_counts: list[int], mode: str) -> list[float]:
     if total <= 0:
         raise ValueError("no label tokens in step")
     return [c / total for c in token_counts]
+
+
+def track_token_weights(label_counts: list[int], multipliers: list[float]) -> list[float]:
+    """Loss weights for one-row micro-batches under track-weighted token averaging.
+
+    Row i's mean loss gets `label_counts[i] * multipliers[i] / sum_j(label_counts[j] * multipliers[j])` over the rows
+    of the actual optimizer step (a partial final step included), so the step loss is the multiplier-weighted mean
+    over every scored label token. With every multiplier 1 this equals `micro_batch_weights(counts, "token")`.
+    """
+    if len(label_counts) != len(multipliers):
+        raise ValueError(f"{len(label_counts)} label counts but {len(multipliers)} multipliers")
+    if not label_counts:
+        return []
+    for m in multipliers:
+        if not isinstance(m, (int, float)) or isinstance(m, bool) or not math.isfinite(m) or m <= 0:
+            raise ValueError(f"track loss multiplier must be finite and positive, got {m!r}")
+    for c in label_counts:
+        if not isinstance(c, int) or isinstance(c, bool) or c <= 0:
+            raise ValueError(f"every row needs at least one shifted label token, got {c!r}")
+    scaled = [c * float(m) for c, m in zip(label_counts, multipliers)]
+    total = sum(scaled)
+    return [s / total for s in scaled]
 
 
 def shifted_label_count(labels: list[int]) -> int:

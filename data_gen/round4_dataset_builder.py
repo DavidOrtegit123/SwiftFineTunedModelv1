@@ -12,6 +12,12 @@ Hard invariants (any violation stops the build):
 * **Holdout.** Rows whose family is in the optional holdout list go to `sft_val.jsonl`; a `train_only=True` or
   `holdout_eligible=False` row in such a family stops the build, as does a listed family with no SFT row. RL rows of
   holdout families are held back from `rl_problems.jsonl`. Train and holdout share zero `family_id`s.
+* **Design A routing** (`--split-manifest`, instead of `--holdout-families`). One verified, populated Design A
+  manifest, bound by its rules hash to `configs/round4_eval_config_design_a.json`, routes both views. Every row id
+  must be a manifest member whose source `family_id` maps to the same canonical component; unknown, inconsistent or
+  conflicting membership stops the build. Only the canonical representative of each private_dev family enters
+  `sft_val.jsonl` (its bytes bound by hash); other dev members and every sealed_test member are excluded from all
+  outputs. No sealed id or family (canonical or source) may appear in any output or in the dataset manifest.
 * **Held-out evaluation.** `data_gen.dedup.HeldOutDedup` (fails closed on missing eval files) and detector v2
   (`verify_pins()` + `load_frozen_prep()`, frozen spec) on every SFT and RL row; any contamination or any detector
   restriction other than `none` stops the build. Only --reuse-checkpoint10-verdicts can resolve
@@ -23,7 +29,8 @@ Hard invariants (any violation stops the build):
 
     uv run --offline --with torch --with transformers python -m data_gen.round4_dataset_builder \\
         --sft A_sft.jsonl --sft B_sft.jsonl --rl A_rl.jsonl --rl B_rl.jsonl \\
-        [--reuse-checkpoint10-verdicts] [--holdout-families families.json] --out-dir OUT [--dry-run]
+        [--reuse-checkpoint10-verdicts] [--holdout-families families.json | --split-manifest design_a.json] \\
+        --out-dir OUT [--dry-run]
     uv run --offline python -m data_gen.round4_dataset_builder --launcher-check
 """
 from __future__ import annotations
@@ -42,6 +49,7 @@ from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILDER_VERSION = "r4-dataset-builder-v2"
+DESIGN_A_CONFIG = ROOT / "configs/round4_eval_config_design_a.json"
 TOKENIZER_DIR = ROOT / "checkpoints/release/bf16"
 MAX_SEQ_LEN = 2048
 OUTPUT_FILES = ("sft_train.jsonl", "sft_val.jsonl", "rl_problems.jsonl")
@@ -170,6 +178,152 @@ def assign_splits(sft: list[dict], rl: list[dict], holdout: list[str]) -> tuple[
     if any(not holdout_eligible(r) for r in out["sft_val"] + out["rl_held_back"]):
         v.append("train_only row reached the holdout side")
     return out, v
+
+
+# ---------------------------------------------------------------- Design A routing (one populated manifest)
+
+def load_design_a_manifest(path: Path, config_path: Path = DESIGN_A_CONFIG) -> dict:
+    """The populated Design A manifest, verified against the rules hash the Design A scoring config binds."""
+    from data_gen.round4_split import SplitManifestError, verify_design_a_manifest
+    from eval.round4_eval import EvalConfigError
+    from eval.round4_eval_v2 import verify_eval_config_design_a
+    try:
+        cfg = json.loads(config_path.read_text(encoding="utf-8"))
+        verify_eval_config_design_a(cfg, require_sealed_locked=True)
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        verify_design_a_manifest(manifest, populated=True,
+                                 expected_rules_hash=cfg["provenance"]["split_rules_hash"])
+    except (OSError, json.JSONDecodeError, KeyError, EvalConfigError, SplitManifestError) as e:
+        raise BuildError([f"Design A split manifest refused: {type(e).__name__}: {e}"])
+    return manifest
+
+
+def sealed_identifiers(manifest: dict) -> set[str]:
+    """Every sealed_test member id, canonical family id and source family id."""
+    out: set[str] = set()
+    for fid, m in manifest["families"].items():
+        if m["split"] == "sealed_test":
+            out |= {fid, *m["member_ids"], *m["source_family_ids"]}
+    return out
+
+
+def assign_splits_design_a(sft: list[dict], rl: list[dict], manifest: dict) -> tuple[dict, list[str], dict]:
+    """Route both views by the manifest. Returns ({sft_train, sft_val, rl_train, rl_held_back}, violations, info)."""
+    from data_gen.round4_split import (
+        DESIGN_A_PAIRED_FIELDS, design_a_ineligibility, design_a_row_sha256, design_a_view_sha256,
+    )
+    fams = manifest["families"]
+    member_of = {mid: fid for fid, m in fams.items() for mid in m["member_ids"]}
+    source_of = {sf: fid for fid, m in fams.items() for sf in m["source_family_ids"]}
+    v: list[str] = []
+    canon: dict[tuple[str, str], str] = {}
+    by_id: dict[str, dict[str, dict]] = {}
+    hashes = manifest.get("population_report", {}).get("clean_view_sha256", {})
+    for kind, rows in (("sft", sft), ("rl", rl)):
+        if design_a_view_sha256(rows) != hashes.get(kind):
+            v.append(f"{kind}: input rows differ from the frozen Design A population")
+        for r in rows:
+            rid, sf = r["id"], r["family_id"]
+            fid = member_of.get(rid)
+            if fid is None:
+                v.append(f"{kind} {rid}: unknown to the Design A manifest")
+                continue
+            alias = source_of.get(sf)
+            if alias != fid:
+                v.append(f"{kind} {rid}: conflicting membership (id in {fid}, source family {sf} in {alias})")
+                continue
+            if "split" in r and r["split"] != fams[fid]["split"]:
+                v.append(f"{kind} {rid}: row split {r['split']!r} disagrees with manifest {fams[fid]['split']!r}")
+                continue
+            canon[kind, rid] = fid
+            by_id.setdefault(rid, {})[kind] = r
+    for rid, views in sorted(by_id.items()):
+        if len(views) == 2:
+            bad = [k for k in DESIGN_A_PAIRED_FIELDS if views["sft"].get(k) != views["rl"].get(k)]
+            if bad:
+                v.append(f"{rid}: sft and rl views disagree on {bad}")
+
+    def split_of(kind: str, r: dict) -> str | None:
+        fid = canon.get((kind, r["id"]))
+        return fams[fid]["split"] if fid else None
+
+    holdout_rows: dict[str, list[dict]] = {}
+    for kind, rows in (("sft", sft), ("rl", rl)):
+        for r in rows:
+            if split_of(kind, r) in ("private_dev", "sealed_test"):
+                holdout_rows.setdefault(canon[kind, r["id"]], []).append(r)
+    for fid, rows in sorted(holdout_rows.items()):
+        for reason in design_a_ineligibility(rows):
+            v.append(f"holdout family {fid}: member rows are not eligible ({reason})")
+
+    dev_reps = {m["canonical_holdout_member_id"]: fid for fid, m in fams.items() if m["split"] == "private_dev"}
+    out = {"sft_train": [r for r in sft if split_of("sft", r) == "train"],
+           "sft_val": [r for r in sft if split_of("sft", r) == "private_dev" and r["id"] in dev_reps],
+           "rl_train": [r for r in rl if split_of("rl", r) == "train"],
+           "rl_held_back": [r for r in rl if split_of("rl", r) in ("private_dev", "sealed_test")]}
+    have = {r["id"]: r for r in out["sft_val"]}
+    for rep_id, fid in sorted(dev_reps.items()):
+        if rep_id not in have:
+            v.append(f"private_dev family {fid}: canonical representative {rep_id} has no SFT row")
+        elif design_a_row_sha256(have[rep_id]) != fams[fid]["representative_sha256"]["sft"]:
+            v.append(f"private_dev family {fid}: representative {rep_id} differs from the manifest-bound row")
+
+    # Isolation, checked on ids, canonical families and source families.
+    sealed = sealed_identifiers(manifest)
+    dev = {x for fid, m in fams.items() if m["split"] == "private_dev"
+           for x in (fid, *m["member_ids"], *m["source_family_ids"])}
+    for name in ("sft_train", "sft_val", "rl_train"):
+        for r in out[name]:
+            if r["id"] in sealed or r["family_id"] in sealed:
+                v.append(f"{name} {r['id']}: sealed_test id or family reached a trainer input")
+            if name != "sft_val" and (r["id"] in dev or r["family_id"] in dev):
+                v.append(f"{name} {r['id']}: private_dev id or family reached a training file")
+    if any(r["id"] not in dev_reps for r in out["sft_val"]):
+        v.append("a non-representative row reached sft_val")
+    train_fams = {canon[k, r["id"]] for k, n in (("sft", "sft_train"), ("rl", "rl_train")) for r in out[n]}
+    hold_fams = {fid for fid, m in fams.items() if m["split"] != "train"}
+    v += [f"family {f} on both sides of the split" for f in sorted(train_fams & hold_fams)]
+
+    n_sealed = sum(1 for kind, rows in (("sft", sft), ("rl", rl)) for r in rows if split_of(kind, r) == "sealed_test")
+    info = {"path_role": "design_a", "manifest_hash": manifest["manifest_hash"], "rules_hash": manifest["rules_hash"],
+            "split_counts": manifest["split_counts"],
+            "dev_representatives_in_sft_val": len(out["sft_val"]),
+            "dev_members_excluded": sum(1 for r in sft if split_of("sft", r) == "private_dev") - len(out["sft_val"]),
+            "sealed_rows_excluded": n_sealed}
+    return out, v, info
+
+
+def scrub_sealed(obj: Any, sealed: set[str]) -> tuple[Any, int]:
+    """Drop list entries naming a sealed identifier from screen reports kept in the dataset manifest."""
+    if isinstance(obj, dict):
+        out, n = {}, 0
+        for k, val in obj.items():
+            out[k], m = scrub_sealed(val, sealed)
+            n += m
+        return out, n
+    if isinstance(obj, list):
+        out, n = [], 0
+        for x in obj:
+            flat = x if isinstance(x, list) else [x]
+            if any(isinstance(y, str) and y in sealed for y in flat):
+                n += 1
+                continue
+            y, m = scrub_sealed(x, sealed)
+            out.append(y)
+            n += m
+        return out, n
+    return obj, 0
+
+
+def sealed_leak_violations(blobs: dict[str, bytes], sealed: set[str]) -> list[str]:
+    """Last guard: no sealed identifier as a JSON string anywhere in what the build writes."""
+    v = []
+    for name, b in blobs.items():
+        text = b.decode("utf-8")
+        hits = sorted(x for x in sealed if json.dumps(x, ensure_ascii=False) in text)
+        if hits:
+            v.append(f"{name}: names {len(hits)} sealed_test identifiers")
+    return v
 
 
 # ---------------------------------------------------------------- held-out evaluation screens
@@ -437,9 +591,12 @@ def check_out_dir(out_dir: Path, repo: Path = ROOT) -> list[str]:
 
 
 def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout_path: Path | None = None,
-          dry_run: bool = False, reuse_checkpoint10_verdicts: bool = False, screens: Screens | None = None) -> dict:
+          dry_run: bool = False, reuse_checkpoint10_verdicts: bool = False, screens: Screens | None = None,
+          split_manifest_path: Path | None = None, design_a_config_path: Path = DESIGN_A_CONFIG) -> dict:
     """Validate everything, then (unless dry-run) write the three data files and the manifest. Any violation stops
     before anything is written."""
+    if holdout_path is not None and split_manifest_path is not None:
+        raise BuildError(["use either --holdout-families or --split-manifest, not both"])
     if screens is None:
         screens = Screens()
     if screens.sft_prefix is None:
@@ -449,7 +606,7 @@ def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout
         v.append("no SFT input")
     if not rl_paths:
         v.append("no RL input")
-    for p in sft_paths + rl_paths + ([holdout_path] if holdout_path else []):
+    for p in sft_paths + rl_paths + [x for x in (holdout_path, split_manifest_path) if x]:
         if not p.is_file():
             v.append(f"input missing: {p}")
     if v:
@@ -457,10 +614,15 @@ def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout
     sft = [r for p in sft_paths for r in read_jsonl(p)]
     rl = [r for p in rl_paths for r in read_jsonl(p)]
     holdout = load_holdout_families(holdout_path)
+    design_a = load_design_a_manifest(split_manifest_path, design_a_config_path) if split_manifest_path else None
     v = check_schema(sft, rl)
     if v:
         raise BuildError(v)  # later checks index fields the schema guarantees
-    splits, sv = assign_splits(sft, rl, holdout)
+    if design_a is None:
+        splits, sv = assign_splits(sft, rl, holdout)
+        routing: dict | None = None
+    else:
+        splits, sv, routing = assign_splits_design_a(sft, rl, design_a)
     v += sv
     dv, dedup_info = screens.dedup(sft, rl)
     v += dv
@@ -480,6 +642,12 @@ def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout
     if v:
         raise BuildError(v)
 
+    redacted = 0
+    if design_a is not None:
+        sealed = sealed_identifiers(design_a)
+        det_info, n1 = scrub_sealed(det_info, sealed)
+        dedup_info, n2 = scrub_sealed(dedup_info, sealed)
+        redacted = n1 + n2
     files = {"sft_train.jsonl": splits["sft_train"], "sft_val.jsonl": splits["sft_val"],
              "rl_problems.jsonl": splits["rl_train"]}
     blobs = {name: jsonl_bytes(rows) for name, rows in files.items()}
@@ -495,7 +663,11 @@ def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout
         "inputs": {"sft": [{"path": _rel(p), "sha256": sha256_bytes(p.read_bytes())} for p in sft_paths],
                    "rl": [{"path": _rel(p), "sha256": sha256_bytes(p.read_bytes())} for p in rl_paths],
                    "holdout_families": ({"path": _rel(holdout_path), "sha256": sha256_bytes(holdout_path.read_bytes()),
-                                         "n": len(holdout)} if holdout_path else None)},
+                                         "n": len(holdout)} if holdout_path else None),
+                   "split_manifest": ({"path": _rel(split_manifest_path),
+                                       "sha256": sha256_bytes(split_manifest_path.read_bytes()),
+                                       "design_a_config": _rel(design_a_config_path)}
+                                      if split_manifest_path else None)},
         "outputs": {name: {"sha256": sha256_bytes(b), "rows": len(files[name]), "bytes": len(b)}
                     for name, b in blobs.items()},
         "totals": {"sft_train": _counts(splits["sft_train"], tokens), "sft_val": _counts(splits["sft_val"], tokens),
@@ -512,6 +684,13 @@ def build(sft_paths: list[Path], rl_paths: list[Path], out_dir: Path, *, holdout
         "heldout_dedup": dedup_info, "detector_v2": det_info, "sft_tokenizer": screens.tokenizer_info,
         "launcher": launch, "sealed_split_or_lock_modified": False,
     }
+    if routing is not None:
+        manifest["design_a_routing"] = routing | {"sealed_entries_redacted_from_screen_info": redacted}
+        manifest["invariants"]["sealed_absent_from_outputs"] = True
+        leaks = sealed_leak_violations(
+            blobs | {MANIFEST_NAME: json.dumps(manifest, sort_keys=True, ensure_ascii=False).encode("utf-8")}, sealed)
+        if leaks:
+            raise BuildError(leaks)
     if not dry_run:
         out_dir.mkdir(parents=True, exist_ok=True)
         for name, b in blobs.items():
@@ -532,6 +711,9 @@ def main() -> None:
     ap.add_argument("--sft", type=Path, action="append", default=[], help="SFT JSONL input (repeatable)")
     ap.add_argument("--rl", type=Path, action="append", default=[], help="RL JSONL input (repeatable)")
     ap.add_argument("--holdout-families", type=Path, default=None)
+    ap.add_argument("--split-manifest", type=Path, default=None,
+                    help="populated Design A manifest routing both views (replaces --holdout-families)")
+    ap.add_argument("--design-a-config", type=Path, default=DESIGN_A_CONFIG)
     ap.add_argument("--reuse-checkpoint10-verdicts", action="store_true",
                     help="allow strictly matched reviewed false positives on kept checkpoint 10 pairs")
     ap.add_argument("--out-dir", type=Path)
@@ -547,7 +729,8 @@ def main() -> None:
     if a.out_dir is None:
         ap.error("--out-dir is required")
     man = build(a.sft, a.rl, a.out_dir, holdout_path=a.holdout_families, dry_run=a.dry_run,
-                reuse_checkpoint10_verdicts=a.reuse_checkpoint10_verdicts)
+                reuse_checkpoint10_verdicts=a.reuse_checkpoint10_verdicts,
+                split_manifest_path=a.split_manifest, design_a_config_path=a.design_a_config)
     print(json.dumps({k: man[k] for k in ("dry_run", "outputs", "totals", "track_mix")}, indent=1))
 
 

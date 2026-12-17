@@ -14,11 +14,14 @@ Enforces the Round 4 experimental controls before any paid synthesis or augmenta
     `humaneval_swift.jsonl`, `baseline_prompts.jsonl`).
   - Sealed-test lock preventing accidental evaluation of `sealed_test` before finalists
     are locked.
+  - Design A (versioned beside the frozen v1 rules): exact 25 algorithm + 25 context families each for
+    private_dev and sealed_test, both raw views clustered together, explicit member flags, stop on shortage.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import re
@@ -77,6 +80,34 @@ DEFAULT_QUOTAS: dict[str, Any] = {
     "protect_holdouts_on_low_yield": True,
 }
 
+# Design A (versioned alongside the frozen v1 manifest, which stays untouched): exactly 25 algorithm and
+# 25 context families in each of private_dev and sealed_test, no borrowing across tracks, explicit flags.
+DESIGN_A_SCHEMA_VERSION = "round4.split_manifest.design_a.v1"
+DESIGN_A_ALGORITHM = "sha256_stratified_exact_track_quota_v2"
+DESIGN_A_SALT = "swiftcoder-round4-design-a-v1"
+DESIGN_A_MANIFEST_PATH = "configs/round4_split_manifest_design_a.json"
+DESIGN_A_TRACK_QUOTAS: dict[str, dict[str, int]] = {
+    "private_dev": {"algo_unit": 25, "context_unit": 25},
+    "sealed_test": {"algo_unit": 25, "context_unit": 25},
+}
+DESIGN_A_VIEWS: tuple[str, ...] = ("sft", "rl")
+# Flags every member row must carry with exactly these values in both views to be holdout-eligible.
+DESIGN_A_REQUIRED_FLAGS: dict[str, bool] = {"independently_verified": True, "repaired": False, "train_only": False}
+# Fields the SFT and RL views of one id must agree on.
+DESIGN_A_PAIRED_FIELDS: tuple[str, ...] = (
+    "family_id", "track", "category", "train_only", "holdout_eligible", "independently_verified", "repaired",
+)
+LEGACY_MANIFEST_PATH = "configs/round4_split_manifest.json"
+LEGACY_MANIFEST_HASH = "86727ed20ea0d847dafd7ff5ebad733d24c7b740a0db872e4b636f82178b0c6b"
+BASE_EVAL_CONFIG_V2_PATH = "configs/round4_eval_config_v2.json"
+BASE_EVAL_CONFIG_V2_HASH = "c695799baa508b45a9c72a4207443919c0a8c3739fe1b38658cfac5a212d75d7"
+SUPPORTED_MANIFEST_SCHEMAS: tuple[str, ...] = (MANIFEST_SCHEMA_VERSION, DESIGN_A_SCHEMA_VERSION)
+# Keys that population fills in; everything else is the rule set the scoring config binds by `rules_hash`.
+POPULATION_KEYS: tuple[str, ...] = (
+    "status", "families_frozen", "families_frozen_utc", "population_report", "split_counts",
+    "stratum_counts", "families", "manifest_hash", "rules_hash",
+)
+
 DERIVATION_SUFFIX_RE = re.compile(
     r"(?:_(?:v|var|variant|repair|fix|ctxsplit|context_split|split|copy|dup|w)\d*)+$",
     re.I,
@@ -101,6 +132,12 @@ def _canonical_json(obj: Any) -> str:
 
 def compute_manifest_hash(manifest: dict[str, Any]) -> str:
     payload = {k: v for k, v in manifest.items() if k != "manifest_hash"}
+    return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def compute_rules_hash(manifest: dict[str, Any]) -> str:
+    """Hash of the rule set only: unchanged when a scaffold is populated, so a config can bind it."""
+    payload = {k: v for k, v in manifest.items() if k not in POPULATION_KEYS}
     return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
 
 
@@ -627,7 +664,7 @@ def verify_manifest_integrity(
     repo_root: Path | None = None,
 ) -> None:
     """Fail-closed verification of manifest schema, tamper hash, and reference corpus hashes."""
-    if manifest.get("schema_version") != MANIFEST_SCHEMA_VERSION:
+    if manifest.get("schema_version") not in SUPPORTED_MANIFEST_SCHEMAS:
         raise SplitManifestError(
             f"Unsupported manifest schema_version: {manifest.get('schema_version')!r}"
         )
@@ -637,6 +674,12 @@ def verify_manifest_integrity(
         raise SplitManifestError(
             f"Manifest tamper/hash mismatch: expected={expected_hash!r}, actual={actual_hash!r}"
         )
+    if manifest.get("schema_version") == DESIGN_A_SCHEMA_VERSION:
+        expected_rules, actual_rules = manifest.get("rules_hash"), compute_rules_hash(manifest)
+        if not expected_rules or expected_rules != actual_rules:
+            raise SplitManifestError(
+                f"Design A rules hash mismatch: expected={expected_rules!r}, actual={actual_rules!r}"
+            )
 
     ref = manifest.get("reference_corpora") or {}
     pub = ref.get("public_eval") or {}
@@ -1332,6 +1375,394 @@ def format_overlap_report_md(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ================================================================================ Design A (exact track quotas)
+#
+# Versioned alongside the frozen v1 manifest (`configs/round4_split_manifest.json`, hash 86727ed2…), which this
+# section never touches. The rule set is hashed apart from population (`rules_hash`) so the linked scoring config
+# (`configs/round4_eval_config_design_a.json`) can bind the rules before and after the families are filled in.
+
+
+def design_a_row_sha256(row: dict[str, Any]) -> str:
+    return hashlib.sha256(_canonical_json(row).encode("utf-8")).hexdigest()
+
+
+def design_a_view_sha256(rows: list[dict[str, Any]]) -> str:
+    """Bind all clean members of one view, independent of file and row order."""
+    ordered = sorted(rows, key=lambda row: row["id"])
+    return hashlib.sha256(_canonical_json(ordered).encode("utf-8")).hexdigest()
+
+
+def create_design_a_scaffold(
+    *,
+    public_eval_files: dict[str, Path] | None = None,
+    prior_v3_files: dict[str, Path] | None = None,
+    require_files: bool = True,
+    salt: str = DESIGN_A_SALT,
+) -> dict[str, Any]:
+    """Empty Design A scaffold: 25 algorithm + 25 context families each for private_dev and sealed_test."""
+    m = create_scaffold_manifest(
+        public_eval_files=public_eval_files,
+        prior_v3_files=prior_v3_files,
+        salt=salt,
+        require_files=require_files,
+    )
+    m.pop("manifest_hash")
+    m["schema_version"] = DESIGN_A_SCHEMA_VERSION
+    m["status"] = "rules_frozen_pre_assignment"
+    rules = m["assignment_rules"]
+    rules["algorithm"] = DESIGN_A_ALGORITHM
+    rules["stratify_by"] = ["track (exact quota)", "category (largest remainder within track)"]
+    rules["quotas"] = {
+        "private_dev_target": sum(DESIGN_A_TRACK_QUOTAS["private_dev"].values()),
+        "sealed_test_target": sum(DESIGN_A_TRACK_QUOTAS["sealed_test"].values()),
+        "per_track": copy.deepcopy(DESIGN_A_TRACK_QUOTAS),
+        "exact": True,
+        "borrow_across_tracks": False,
+        "stop_on_shortage": True,
+    }
+    rules["family_grouping"] = rules["family_grouping"] + ["both_raw_views(sft,rl)_clustered_together"]
+    rules["holdout_eligibility"].update({
+        "require_explicit_member_flags": dict(DESIGN_A_REQUIRED_FLAGS),
+        "exclude_holdout_eligible_false": True,
+        "require_single_track_family": True,
+        "require_paired_views": list(DESIGN_A_VIEWS),
+        "require_paired_view_agreement": list(DESIGN_A_PAIRED_FIELDS),
+        "applies_to_every_member_in_every_view": True,
+    })
+    rules["holdout_representatives"] = {
+        "per_family": 1,
+        "rule": "lowest member id; both views present",
+        "bind_view_sha256": True,
+    }
+    rules["holdout_isolation"].update({
+        "sealed_excluded_from_all_trainer_inputs": True,
+        "sft_validation": "private_dev canonical representatives only",
+    })
+    m["eval_config"] = {
+        "path": BASE_EVAL_CONFIG_V2_PATH,
+        "config_hash": BASE_EVAL_CONFIG_V2_HASH,
+        "role": "base scoring policy; configs/round4_eval_config_design_a.json binds this rules_hash",
+    }
+    m["predecessor"] = {"manifest_path": LEGACY_MANIFEST_PATH, "manifest_hash": LEGACY_MANIFEST_HASH}
+    m["rules_hash"] = compute_rules_hash(m)
+    m["manifest_hash"] = compute_manifest_hash(m)
+    return m
+
+
+def _verify_design_a_families(manifest: dict[str, Any]) -> None:
+    if manifest.get("status") != "populated_frozen":
+        raise SplitManifestError(f"Design A manifest status is {manifest.get('status')!r}, not populated_frozen")
+    fams = manifest.get("families") or {}
+    if not fams:
+        raise SplitManifestError("Design A manifest is marked frozen but lists no families")
+    counts: dict[str, Counter] = {s: Counter() for s in HOLDOUT_SPLITS}
+    member_owner: dict[str, str] = {}
+    source_owner: dict[str, str] = {}
+    for fid, meta in sorted(fams.items()):
+        split = meta.get("split")
+        if split not in VALID_SPLITS:
+            raise SplitManifestError(f"Design A family {fid} has unknown split {split!r}")
+        members = meta.get("member_ids") or []
+        if not members or len(set(members)) != len(members):
+            raise SplitManifestError(f"Design A family {fid} has empty or duplicate member_ids")
+        for mid in members:
+            if member_owner.setdefault(mid, fid) != fid:
+                raise SplitManifestError(f"Member {mid} is listed in families {member_owner[mid]} and {fid}")
+        for sfid in meta.get("source_family_ids") or []:
+            if source_owner.setdefault(sfid, fid) != fid:
+                raise SplitManifestError(f"Source family {sfid} spans components {source_owner[sfid]} and {fid}")
+        rep = meta.get("canonical_holdout_member_id")
+        if split in HOLDOUT_SPLITS:
+            if meta.get("eligible_for_holdout") is not True or meta.get("ineligibility_reasons"):
+                raise SplitManifestError(f"Ineligible family {fid} assigned to {split}")
+            if rep != min(members):
+                raise SplitManifestError(f"Holdout family {fid} lacks a canonical representative among its members")
+            if sorted((meta.get("representative_sha256") or {}).keys()) != sorted(DESIGN_A_VIEWS):
+                raise SplitManifestError(f"Holdout family {fid} does not bind both representative views")
+            if meta.get("track") not in DESIGN_A_TRACK_QUOTAS[split]:
+                raise SplitManifestError(f"Holdout family {fid} has unknown track {meta.get('track')!r}")
+            counts[split][meta["track"]] += 1
+        elif rep is not None or meta.get("representative_sha256") is not None:
+            raise SplitManifestError(f"Training family {fid} carries a holdout representative")
+    for split, per_track in DESIGN_A_TRACK_QUOTAS.items():
+        if dict(counts[split]) != per_track:
+            raise SplitManifestError(f"Design A {split} quota mismatch: {dict(counts[split])} != {per_track}")
+
+
+def verify_design_a_manifest(
+    manifest: dict[str, Any],
+    *,
+    populated: bool | None = None,
+    expected_rules_hash: str | None = None,
+    verify_reference_files: bool = False,
+) -> None:
+    """Fail-closed check of a Design A scaffold or populated manifest (rules, quotas, lock, membership)."""
+    verify_manifest_integrity(manifest, verify_reference_files=verify_reference_files)
+    if manifest.get("schema_version") != DESIGN_A_SCHEMA_VERSION:
+        raise SplitManifestError(f"Not a Design A manifest: {manifest.get('schema_version')!r}")
+    rules = manifest.get("assignment_rules") or {}
+    quotas = rules.get("quotas") or {}
+    if (rules.get("algorithm") != DESIGN_A_ALGORITHM or quotas.get("per_track") != DESIGN_A_TRACK_QUOTAS
+            or quotas.get("exact") is not True or quotas.get("borrow_across_tracks") is not False):
+        raise SplitManifestError("Design A manifest quotas or algorithm differ from the implemented rules")
+    elig = rules.get("holdout_eligibility") or {}
+    if (elig.get("require_explicit_member_flags") != DESIGN_A_REQUIRED_FLAGS
+            or elig.get("require_independent_verification") is not True):
+        raise SplitManifestError("Design A manifest does not require explicit independent verification")
+    guard = manifest.get("sealed_guard") or {}
+    if guard.get("sealed_eval_locked") is not True or guard.get("allow_sealed_scoring") is not False:
+        raise SplitManifestError("Design A manifest must keep sealed_test locked")
+    if expected_rules_hash is not None and manifest.get("rules_hash") != expected_rules_hash:
+        raise SplitManifestError(
+            f"Design A rules hash {manifest.get('rules_hash')!r} is not the bound {expected_rules_hash!r}"
+        )
+    frozen = manifest.get("families_frozen")
+    if populated is True and frozen is not True:
+        raise SplitManifestError("Design A manifest is not populated")
+    if populated is False and frozen is not False:
+        raise SplitManifestError("Design A manifest is already populated")
+    if frozen is True:
+        _verify_design_a_families(manifest)
+    elif manifest.get("families") or manifest.get("status") != "rules_frozen_pre_assignment":
+        raise SplitManifestError("Design A scaffold must be empty and pre-assignment")
+
+
+def pair_design_a_views(
+    sft_records: list[dict[str, Any]], rl_records: list[dict[str, Any]]
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """id -> {"sft": row, "rl": row}. Every id needs both views, once each, agreeing on lineage and flags."""
+    out: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
+    problems: list[str] = []
+    for view, rows in zip(DESIGN_A_VIEWS, (sft_records, rl_records)):
+        for i, r in enumerate(rows):
+            rid = str(r.get("id") or "").strip()
+            if not rid:
+                problems.append(f"{view} row {i}: missing id")
+            elif view in out[rid]:
+                problems.append(f"{view} {rid}: duplicate id")
+            else:
+                out[rid][view] = r
+    for rid, views in sorted(out.items()):
+        missing = [v for v in DESIGN_A_VIEWS if v not in views]
+        if missing:
+            problems.append(f"{rid}: missing {missing} view")
+            continue
+        for k in DESIGN_A_PAIRED_FIELDS:
+            if views["sft"].get(k) != views["rl"].get(k):
+                problems.append(f"{rid}: views disagree on {k!r}")
+    if problems:
+        raise SplitManifestError(f"Design A paired views refused ({len(problems)}): " + "; ".join(problems[:20]))
+    return dict(out)
+
+
+def design_a_ineligibility(rows: list[dict[str, Any]]) -> list[str]:
+    """Reasons a family (all members, both views) may not be held out. Empty means eligible."""
+    reasons: set[str] = set()
+    for r in rows:
+        for flag, want in DESIGN_A_REQUIRED_FLAGS.items():
+            if r.get(flag) is not want:
+                reasons.add(f"{flag}_not_{str(want).lower()}")
+        if r.get("holdout_eligible", True) is not True:
+            reasons.add("holdout_eligible_not_true")
+    if len({infer_track(r) for r in rows}) != 1:
+        reasons.add("mixed_track")
+    return sorted(reasons)
+
+
+def assign_design_a_splits(
+    families: list[dict[str, Any]],
+    *,
+    quotas: dict[str, dict[str, int]] | None = None,
+    salt: str = DESIGN_A_SALT,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    """Exact per-track holdout quotas. Stops on any shortage; never borrows across tracks.
+
+    Each family needs `family_id`, `track`, `category` and `eligible_for_holdout`. Within a track, holdout slots
+    are spread over categories by largest remainder, families are taken in salted SHA-256 order, and the selected
+    families alternate between private_dev and sealed_test. Ineligible and unselected families go to train.
+    """
+    q = quotas or DESIGN_A_TRACK_QUOTAS
+    tracks = sorted({t for per in q.values() for t in per})
+    eligible = {t: [f for f in families if f["eligible_for_holdout"] is True and f["track"] == t] for t in tracks}
+    need = {t: {s: int(q.get(s, {}).get(t, 0)) for s in HOLDOUT_SPLITS} for t in tracks}
+    shortages = [f"{t}: {len(eligible[t])} eligible < {sum(need[t].values())} required"
+                 for t in tracks if len(eligible[t]) < sum(need[t].values())]
+    if shortages:
+        raise SplitManifestError(
+            "Design A quota shortage; stopping before assignment (no cross-track borrowing): " + "; ".join(shortages)
+        )
+
+    assignments = {f["family_id"]: "train" for f in families}
+    for t in tracks:
+        n_dev, n_sealed = need[t]["private_dev"], need[t]["sealed_test"]
+        by_cat: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for f in eligible[t]:
+            by_cat[f["category"]].append(f)
+        for fams in by_cat.values():
+            fams.sort(key=lambda f: _deterministic_family_key(salt, f["family_id"]))
+        cat_q = _largest_remainder_quotas({c: len(v) for c, v in sorted(by_cat.items())}, n_dev + n_sealed)
+        selected = [f for c in sorted(by_cat) for f in by_cat[c][:cat_q[c]]]
+        dev = sealed = 0
+        for f in selected:
+            if dev < n_dev and (sealed >= n_sealed or dev * n_sealed <= sealed * n_dev):
+                assignments[f["family_id"]] = "private_dev"
+                dev += 1
+            else:
+                assignments[f["family_id"]] = "sealed_test"
+                sealed += 1
+        if (dev, sealed) != (n_dev, n_sealed):
+            raise SplitManifestError(f"Design A internal quota error on {t}: dev={dev}, sealed={sealed}")
+
+    split_counts = Counter(assignments.values())
+    per_track: dict[str, dict[str, int]] = {s: dict(Counter(
+        f["track"] for f in families if assignments[f["family_id"]] == s)) for s in VALID_SPLITS}
+    strata: dict[str, dict[str, int]] = defaultdict(lambda: {s: 0 for s in VALID_SPLITS})
+    for f in families:
+        strata[f"{f['track']}::{f['category']}"][assignments[f["family_id"]]] += 1
+    stats = {
+        "total_families": len(families),
+        "eligible_by_track": {t: len(eligible[t]) for t in tracks},
+        "split_counts": {s: split_counts.get(s, 0) for s in VALID_SPLITS},
+        "split_track_counts": per_track,
+        "stratum_counts": {k: dict(v) for k, v in sorted(strata.items())},
+    }
+    return assignments, stats
+
+
+def populate_design_a_manifest(
+    scaffold_manifest: dict[str, Any],
+    sft_records: list[dict[str, Any]],
+    rl_records: list[dict[str, Any]],
+    *,
+    public_eval_files: dict[str, Path] | None = None,
+    prior_v3_files: dict[str, Path] | None = None,
+    require_files: bool = True,
+    dedup_index_kwargs: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]]]:
+    """Screen both views, cluster them together into whole families, assign exact quotas and freeze.
+
+    Returns (frozen_manifest, holdout_representatives) where the latter maps each holdout split to one
+    {"family_id", "id", "sft", "rl"} entry per family. Training rows are routed later by the dataset builder.
+    """
+    verify_design_a_manifest(scaffold_manifest, populated=False)
+    views = pair_design_a_views(sft_records, rl_records)
+
+    pub_files = public_eval_files or DEFAULT_PUBLIC_EVAL_FILES
+    held_out = HeldOutDedup(
+        swifteval_path=pub_files["swifteval"],
+        humaneval_path=pub_files["humaneval_swift"],
+        baseline_prompts_path=pub_files["baseline_prompts"],
+        require_files=require_files,
+    )
+    v3_index = CorpusDedupIndex(**(dedup_index_kwargs or {}))
+    v3_loaded = {name: v3_index.add_jsonl(path, prefix=name, require_file=require_files)
+                 for name, path in sorted((prior_v3_files or DEFAULT_PRIOR_V3_FILES).items())}
+
+    rejected_public: list[dict[str, str]] = []
+    rejected_v3: list[dict[str, str]] = []
+    clean_ids: list[str] = []
+    for rid in sorted(views):
+        hit = None
+        for view in DESIGN_A_VIEWS:
+            r = views[rid][view]
+            is_pub, why = held_out.check(
+                str(r.get("user") or r.get("prompt") or ""), str(r.get("assistant") or ""),
+                context=str(r.get("context") or ""), tests=str(r.get("tests") or ""),
+                entrypoint=str(r.get("entrypoint") or ""),
+            )
+            if is_pub:
+                hit = (rejected_public, f"{view}: {why}")
+                break
+            is_v3, why = v3_index.check_record(r, label=f"{rid}:{view}")
+            if is_v3:
+                hit = (rejected_v3, f"{view}: {why}")
+                break
+        if hit:
+            hit[0].append({"id": rid, "reason": hit[1]})
+        else:
+            clean_ids.append(rid)
+
+    combined = [views[rid][v] for rid in clean_ids for v in DESIGN_A_VIEWS]
+    clusters = cluster_candidate_families(combined, dedup_index_kwargs=dedup_index_kwargs)
+    infos: list[dict[str, Any]] = []
+    for fam in clusters:
+        ids = sorted({str(m["id"]) for m in fam["members"]})
+        rows = [views[i][v] for i in ids for v in DESIGN_A_VIEWS]
+        reasons = design_a_ineligibility(rows)
+        infos.append({
+            "cluster": fam,
+            "family_id": fam["family_id"],
+            "track": fam["track"],
+            "category": fam["category"],
+            "eligible_for_holdout": not reasons,
+            "ineligibility_reasons": reasons,
+            "member_ids": ids,
+            "source_family_ids": sorted({str(r.get("family_id") or "").strip() for r in rows} - {""}),
+        })
+
+    rules = scaffold_manifest["assignment_rules"]
+    assignments, stats = assign_design_a_splits(
+        infos, quotas=rules["quotas"]["per_track"], salt=str(rules["salt"])
+    )
+
+    frozen = json.loads(json.dumps(scaffold_manifest))
+    now = datetime.now(timezone.utc).isoformat()
+    reps: dict[str, list[dict[str, Any]]] = {s: [] for s in HOLDOUT_SPLITS}
+    fam_entries: dict[str, dict[str, Any]] = {}
+    for info in infos:
+        fid, fam = info["family_id"], info["cluster"]
+        split = assignments[fid]
+        rep_id = info["member_ids"][0] if split in HOLDOUT_SPLITS else None
+        fam_entries[fid] = {
+            "split": split,
+            "track": info["track"],
+            "category": info["category"],
+            "eligible_for_holdout": info["eligible_for_holdout"],
+            "ineligibility_reasons": info["ineligibility_reasons"],
+            "member_ids": info["member_ids"],
+            "source_family_ids": info["source_family_ids"],
+            "canonical_holdout_member_id": rep_id,
+            "representative_sha256": (
+                {v: design_a_row_sha256(views[rep_id][v]) for v in DESIGN_A_VIEWS} if rep_id else None
+            ),
+            **{k: fam[k] for k in ("prompt_hashes", "code_hashes", "context_hashes", "tests_hashes",
+                                    "entrypoint_hashes", "decl_signatures")},
+            "frozen_utc": now,
+        }
+        if rep_id:
+            reps[split].append({"family_id": fid, "id": rep_id, **{v: views[rep_id][v] for v in DESIGN_A_VIEWS}})
+
+    frozen["status"] = "populated_frozen"
+    frozen["families_frozen"] = True
+    frozen["families_frozen_utc"] = now
+    frozen["split_counts"] = stats["split_counts"]
+    frozen["stratum_counts"] = stats["stratum_counts"]
+    frozen["population_report"] = {
+        "input_ids": len(views),
+        "input_rows": {"sft": len(sft_records), "rl": len(rl_records)},
+        "rejected_public_eval": len(rejected_public),
+        "rejected_prior_v3": len(rejected_v3),
+        "clean_ids": len(clean_ids),
+        "clean_view_sha256": {
+            v: design_a_view_sha256([views[i][v] for i in clean_ids]) for v in DESIGN_A_VIEWS
+        },
+        "canonical_families": len(infos),
+        "eligible_by_track": stats["eligible_by_track"],
+        "ineligibility_reasons": dict(sorted(Counter(r for i in infos for r in i["ineligibility_reasons"]).items())),
+        "split_track_counts": stats["split_track_counts"],
+        "v3_reference_rows": v3_loaded,
+        "holdout_members_suppressed": sum(
+            len(i["member_ids"]) - 1 for i in infos if assignments[i["family_id"]] in HOLDOUT_SPLITS
+        ),
+        "rejected_public_samples": rejected_public[:25],
+        "rejected_v3_samples": rejected_v3[:25],
+    }
+    frozen["families"] = fam_entries
+    frozen["manifest_hash"] = compute_manifest_hash(frozen)
+    verify_design_a_manifest(frozen, populated=True, expected_rules_hash=scaffold_manifest["rules_hash"])
+    return frozen, reps
+
+
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -1347,6 +1778,11 @@ def main() -> None:
     init_p.add_argument("--dev-target", type=int, default=100)
     init_p.add_argument("--sealed-target", type=int, default=100)
     init_p.add_argument("--salt", type=str, default=DEFAULT_ASSIGNMENT_SALT)
+
+    da_p = sub.add_parser("init-design-a-scaffold", help="Write the empty Design A rules scaffold.")
+    da_p.add_argument("--out", type=Path, default=REPO / DESIGN_A_MANIFEST_PATH)
+    dv_p = sub.add_parser("verify-design-a", help="Verify a Design A scaffold or populated manifest.")
+    dv_p.add_argument("--manifest", type=Path, default=REPO / DESIGN_A_MANIFEST_PATH)
 
     aud_p = sub.add_parser("audit", help="Run fail-closed overlap and manifest integrity audit.")
     aud_p.add_argument("--manifest", type=Path, default=REPO / "configs/round4_split_manifest.json")
@@ -1373,6 +1809,21 @@ def main() -> None:
         )
         _write_json(args.out, manifest)
         print(f"Wrote Round 4 split manifest scaffold to {args.out} (hash={manifest['manifest_hash'][:16]})")
+
+    elif args.cmd == "init-design-a-scaffold":
+        if args.out.exists():
+            raise SystemExit(f"Refusing to overwrite existing Design A manifest: {args.out}")
+        manifest = create_design_a_scaffold(require_files=True)
+        verify_design_a_manifest(manifest, populated=False, verify_reference_files=True)
+        _write_json(args.out, manifest)
+        print(f"Wrote Design A scaffold to {args.out} (rules={manifest['rules_hash'][:16]}, "
+              f"manifest={manifest['manifest_hash'][:16]})")
+
+    elif args.cmd == "verify-design-a":
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        verify_design_a_manifest(manifest, verify_reference_files=True)
+        print(f"Design A manifest VERIFIED: {args.manifest} (status={manifest['status']}, "
+              f"rules={manifest['rules_hash'][:16]})")
 
     elif args.cmd == "audit":
         if not args.manifest.exists():
