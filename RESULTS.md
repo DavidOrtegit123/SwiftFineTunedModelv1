@@ -9,16 +9,16 @@ This page collects every measured result from the project, how each was obtained
 | | |
 |---|---|
 | Benchmarks | MacPaw SwiftEval-25 (25 Linux-runnable problems, 5 samples each, temperature 0.2, top-p 0.95). MultiPL-E `humaneval-swift` (158 problems, 1 greedy sample). |
-| Toolchain | Swift 6.4.3, `-swift-version 5 -Onone` |
-| Sandbox | Disposable Docker `swift:6.4` containers with no network and a read-only root ([`eval/sandbox.py`](eval/sandbox.py)) |
-| Scoring | [`eval/score.py`](eval/score.py): pass@1, pass@5, compile rate and an error taxonomy. Per-model JSON reports are in [`results/`](results/). |
+| Toolchain | Swift 6.4.3 (the MLX rows used 6.4.2), `-swift-version 5 -Onone` |
+| Sandbox | Two backends in [`eval/sandbox.py`](eval/sandbox.py). As far as the scripts and score files show, Rounds 1–3 benchmark completions, GRPO rewards and scores ran on Google Colab with the Linux-local runner, which applies process limits but no network isolation or read-only root. The MLX rows, the DeepSeek task verification and all of Round 4 used disposable Docker `swift:6.4` containers with no network and a read-only root; Round 4 pinned the image by digest. |
+| Scoring | [`eval/score.py`](eval/score.py): pass@1, pass@5, compile rate and an error taxonomy. JSON score files in [`results/`](results/) cover the 1.5B and 3B runs, the 3B–7B references and the MLX rows. The 0.5B ladder and the 1.5B/1.7B references come from historical summaries; there is no per-task file for the bf16 0.5B release. |
 | Compute | Google Colab L4 for training and generation, about 27 compute units across Rounds 1–3 |
 
 ## Recipe
 
 1. **Base model.** Three sub-1B base models were scored in four configurations. `Qwen2.5-Coder-0.5B-Instruct` with thinking off led on both benchmarks; on HumanEval-Swift it scored 1.8–2.7× the others. With thinking on, Qwen3-0.6B ran out of tokens on 71 of 158 HumanEval-Swift tasks.
-2. **Compiler-verified SFT data.** About 80% came from free Hugging Face Swift and code corpora, kept only if they compile under Swift 6.4.3. The other 20% were 794 unit-tested DeepSeek tasks costing $4.31. The v3 set has 5,367 SFT rows. Deterministic "context splits" teach the model to use supplied declarations instead of redeclaring them, because redeclaration was SwiftEval's largest failure bucket.
-3. **Compiler-reward GRPO (RLVR).** The reward comes from compiling and running unit tests in the sandbox. GRPO v3 samples 40% context and 60% algorithm problems from 1,184 verified RL problems. GRPO v2's pool was 99% algorithmic.
+2. **Compiler-verified SFT data.** About 80% came from free Hugging Face Swift and code corpora, kept only if they compile under Swift 6.4.3. The other 20% were 794 unit-tested DeepSeek tasks, with about $4.52 of recorded API usage. The v3 set has 5,367 SFT rows. Deterministic "context splits" teach the model to use supplied declarations instead of redeclaring them, because redeclaration was SwiftEval's largest failure bucket.
+3. **Compiler-reward GRPO (RLVR).** The reward comes from compiling and running unit tests with the Linux-local runner on Colab. GRPO v3 samples 40% context and 60% algorithm problems from 1,184 verified RL problems. GRPO v2's pool was 99% algorithmic.
 4. **Same-basin model soup.** The final weights interpolate the SFT and GRPO checkpoints: `(1 − α) · SFT + α · GRPO`.
 
 ## 0.5B ladder
@@ -78,7 +78,7 @@ These give context only. Given the overlap, we make no claim that a fine-tuned m
 ## What we learned
 
 - **Compilation improved the most, and most reliably.** At every size, the published or best soup compiles more often than its base on both benchmarks, by 9.6 to 25.9 points. On the 3B base, SwiftEval redeclaration errors fell from 28 to 3–6 after training. Round 4 later showed that compile gains carry over to public tasks better than correctness gains do.
-- **A balanced RL pool mattered.** GRPO v2's algorithm-heavy pool dropped SwiftEval pass@1 to 6.4%. The 40/60 pool in v3 held it at 11.2%.
+- **A balanced RL pool may have helped.** GRPO v2's algorithm-heavy pool dropped SwiftEval pass@1 to 6.4%; GRPO v3's 40/60 pool held it at 11.2%. The SFT data also changed between v2 and v3, so this comparison cannot isolate the pool.
 - **Soups helped, with a caveat.** At all three sizes the best soup used α between 0.30 and 0.35, and α=0.50 was worse. Because α was picked on the public benchmarks, the winning margins are optimistic.
 - **The data pipeline had a blind spot.** N-gram, Jaccard and identifier screens missed translated and modified HumanEval tasks. Round 4 adds family-level splits, cross-model contract checks and a sealed half.
 
@@ -91,8 +91,8 @@ Round 4 asked whether a smaller, cleaner SFT set could match the release when me
   - The reference passed twice.
   - A stub and a deliberately wrong implementation both failed.
   - A blind DeepSeek solve passed, along with two-way cross-tests.
-  - A blind solve by a different model family, `gpt-oss-120b`, passed. This checks that the task text fully specifies what the tests check.
-  - Lint checks passed, and the task cleared duplicate screens against the public benchmarks and all earlier training data.
+  - A blind solve by a different model family, `gpt-oss-120b`, passed. This is evidence, not proof, that the task text specifies what the tests check.
+  - Lint checks passed, and the task cleared duplicate screens against the public benchmarks, the DeepSeek part of the Round 3 data and every Round 4 training corpus. The screen against the full v3 corpus ran later (see Integrity).
 - 912 attempts produced 240 retained tasks, including a discarded 40-task calibration pilot. Generation cost $0.73 in DeepSeek calls and $0.02 in OpenRouter calls.
 - The pilot was set so that the stock model passes about 20%. Stock then scored 19.0% on the frozen development half.
 
@@ -120,11 +120,11 @@ Round 4 asked whether a smaller, cleaner SFT set could match the release when me
 
 **Conclusions.**
 - A small, clean SFT set doubles the stock score on the private tier.
-- That gain mostly did not transfer. On public tasks, the upper end of the confidence interval (+8.2) is below the lower end on the tier (+10.5). The tier tasks were written by DeepSeek, and all trained models saw DeepSeek-written data, so much of the tier gain is probably familiarity with that style. Compilation did transfer.
+- That gain mostly did not transfer. On public tasks, the upper end of the confidence interval (+8.2) is below the lower end on the tier (+10.5). Shared authorship is one plausible reason: DeepSeek wrote the tier tasks, and all trained models saw DeepSeek-written data. Difficulty, task mix and prompt format also differ, so the cause is not isolated. Compilation did transfer.
 - The tier cannot separate the release from the 187-row model.
 - No affordable next step could plausibly gain the roughly 10 points the tier can detect. Model work stopped there, and the release is unchanged.
 
-**Integrity.** After the ladder was measured, all 200 frozen families were screened against the full v3 corpus. Nine development families were flagged, all on prompt wording only. Reading them found 8 false positives, 1 generic exercise and no substantive match. Excluding the nine changes no conclusion: 187-row SFT vs stock is +18.7 (CI +8.2 to +29.1) on the remaining 91 tasks. The tasks stay private to protect the sealed half. The frozen manifest's SHA-256 is `a942039e7ee5b0936e323bddaeaa0aa2f5351468f3dd27dbaab3be8545539f15`.
+**Integrity.** After the ladder was measured, all 200 frozen families were screened against the full v3 corpus. Nine development and 13 sealed families were flagged, all on prompt wording only. Reading the nine development flags found 8 false positives, 1 generic exercise and no substantive match; the sealed flags were counted, not read. Excluding the nine changes no conclusion: 187-row SFT vs stock is +18.7 (CI +8.2 to +29.1) on the remaining 91 tasks. The tasks stay private to protect the sealed half. The frozen manifest's SHA-256 is `a942039e7ee5b0936e323bddaeaa0aa2f5351468f3dd27dbaab3be8545539f15`.
 
 Code: [`data_gen/round4_tier_spec.py`](data_gen/round4_tier_spec.py), [`data_gen/round4_tier_synth.py`](data_gen/round4_tier_synth.py), [`data_gen/round4_tier_split.py`](data_gen/round4_tier_split.py), [`eval/round4_tier_eval.py`](eval/round4_tier_eval.py), [`data_gen/round4_tier_v3_screen.py`](data_gen/round4_tier_v3_screen.py) and [`scripts/round4_public_transfer.py`](scripts/round4_public_transfer.py).
 
@@ -132,4 +132,4 @@ Code: [`data_gen/round4_tier_spec.py`](data_gen/round4_tier_spec.py), [`data_gen
 
 - Every historical number comes from a single run: one greedy sample per HumanEval-Swift task and five samples per SwiftEval-25 task. Only the Round 4 results have confidence intervals.
 - SwiftEval-25 has only 25 problems, so each problem is worth 4 points of pass@5, and up to 4 points of pass@1.
-- Pretraining data for the base models cannot be screened.
+- Pretraining data for the base models cannot be screened, so their exposure to these benchmarks is unknown.

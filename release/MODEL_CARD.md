@@ -31,7 +31,7 @@ The tables below record historical measurements on the public **MacPaw SwiftEval
 
 ## Historical Benchmark Results (`Swift 6.4.3`, `-swift-version 5 -Onone`)
 
-Scored in disposable `--network none` Swift `6.4.3` sandboxes, prompting without in-context examples (zero-shot prompting protocol). Full-set results only, including compile rates. HumanEval-Swift overlaps the v3 training data (see the overlap note above), and SwiftEval-25 overlap has not been audited to the same standard. Parenthesized differences are full-set historical differences from the base row. They do not estimate improvement on unseen tasks.
+Scored with Swift `6.4.3` on Google Colab, which used the Linux-local runner in `eval/sandbox.py`. That runner applies process limits but not the Docker sandbox's network isolation or read-only root. Prompting used no in-context examples (zero-shot prompting protocol). Full-set results only, including compile rates. HumanEval-Swift overlaps the v3 training data (see the overlap note above), and SwiftEval-25 overlap has not been audited to the same standard. Parenthesized differences are full-set historical differences from the base row. They do not estimate improvement on unseen tasks.
 
 | Model / Stage | Params | SwiftEval-25 pass@1 | SwiftEval-25 pass@5 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile |
 |---|---:|---:|---:|---:|---:|---:|
@@ -48,7 +48,7 @@ Scored in disposable `--network none` Swift `6.4.3` sandboxes, prompting without
 | *Ref: `Qwen/Qwen2.5-Coder-1.5B-Instruct`* | *1.5B (3×)* | *7.2%* | — | *7.2%* | *40.5%* | *69.6%* |
 | *Ref: `Qwen/Qwen3-1.7B` (`off`)* | *1.7B (3.4×)* | *11.2%* | — | *15.2%* | *40.5%* | *67.7%* |
 | *Ref: `codellama/CodeLlama-7b-Instruct-hf`* | *7B (14×)* | *17.6%* | *24.0%* | *24.8%* | *25.9%* | *60.1%* |
-| *Ref: `Qwen/Qwen3-4B` (`off`)* | *4B (8×)* | *20.0%* | *24.0%* | *24.0%* | *55.1%* | *79.8%* |
+| *Ref: `Qwen/Qwen3-4B` (`off`)* | *4B (8×)* | *20.0%* | *24.0%* | *24.0%* | *55.1%* | *79.7%* |
 | *Ref: `Qwen/Qwen2.5-Coder-3B-Instruct`* | *3B (6×)* | *22.4%* | *32.0%* | *27.2%* | *62.7%* | *81.0%* |
 | *Ref: `Qwen/Qwen2.5-Coder-7B-Instruct`* | *7B (14×)* | *35.2%* | *52.0%* | *40.0%* | *74.1%* | *93.0%* |
 | *Sister: [`SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR)* | *1.5B* | *17.6%* | *20.0%* | *29.6%* | *55.1%* | *82.3%* |
@@ -59,9 +59,9 @@ Scored in disposable `--network none` Swift `6.4.3` sandboxes, prompting without
 - **Compact & fast:** `955 MB` in `bf16`, `523 MB` in MLX 8-bit, `276 MB` in MLX 4-bit — runs locally at ~150+ tok/s on Apple Silicon.
 - **Larger sibling:** [`DavidOrtegit123/SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR) (`55.1%` HumanEval-Swift and `82.3%` compile on the full set, historical, with the same overlap caveat).
 
-## Quantization Sensitivity (Apple Silicon MLX, Docker `swift:6.4` Verified)
+## Quantization Sensitivity (Apple Silicon MLX)
 
-Because a `0.5B` model is already under `1 GB` in full `bf16`, we ran `8-bit` and `4-bit` MLX quantizations on both public benchmarks. These are historical full-set measurements with the same overlap caveat. Differences of a task or two are within noise.
+Because a `0.5B` model is already under `1 GB` in full `bf16`, we ran `8-bit` and `4-bit` MLX quantizations on both public benchmarks. The MLX rows were scored locally in Docker `swift:6.4` (Swift `6.4.2`, no network); the `bf16` row comes from the Colab run above (Swift `6.4.3`). These are historical full-set measurements with the same overlap caveat. Differences of a task or two are within noise.
 
 | Format | Disk Size | SwiftEval-25 pass@1 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile | Recommendation |
 |---|---:|---:|---:|---:|---:|---|

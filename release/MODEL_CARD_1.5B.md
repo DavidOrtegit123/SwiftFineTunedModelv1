@@ -32,7 +32,7 @@ The tables below record historical measurements on the public **MacPaw SwiftEval
 
 ## Historical Benchmark Results (`Swift 6.4.3`, `-swift-version 5 -Onone`)
 
-Scored in disposable `--network none` Swift `6.4.3` sandboxes, prompting without in-context examples (zero-shot prompting protocol). Full-set results only, including compile rates. HumanEval-Swift overlaps the v3 training data (see the overlap note above), and SwiftEval-25 overlap has not been audited to the same standard. Parenthesized differences are full-set historical differences from the base row. They do not estimate improvement on unseen tasks. The mixture-weight rows below are the sweep that selected the released α, so the released row is optimistic against the others.
+Scored with Swift `6.4.3` on Google Colab, which used the Linux-local runner in `eval/sandbox.py`. That runner applies process limits but not the Docker sandbox's network isolation or read-only root. Prompting used no in-context examples (zero-shot prompting protocol). Full-set results only, including compile rates. HumanEval-Swift overlaps the v3 training data (see the overlap note above), and SwiftEval-25 overlap has not been audited to the same standard. Parenthesized differences are full-set historical differences from the base row. They do not estimate improvement on unseen tasks. The mixture-weight rows below are the sweep that selected the released α, so the released row is optimistic against the others.
 
 | Model / Stage | Params | SwiftEval-25 pass@1 | SwiftEval-25 pass@5 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile |
 |---|---:|---:|---:|---:|---:|---:|
@@ -46,7 +46,7 @@ Scored in disposable `--network none` Swift `6.4.3` sandboxes, prompting without
 | *Sister: [`SwiftCoder-0.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR)* | *0.5B* | *15.2%* | *32.0%* | *31.2%* | *41.8%* | *75.9%* |
 | *Ref: `Qwen/Qwen3-1.7B` (`off`)* | *1.7B* | *11.2%* | — | *15.2%* | *40.5%* | *67.7%* |
 | *Ref: `codellama/CodeLlama-7b-Instruct-hf`* | *7B (`4.6×`)* | *17.6%* | *24.0%* | *24.8%* | *25.9%* | *60.1%* |
-| *Ref: `Qwen/Qwen3-4B` (`off`)* | *4B (`2.6×`)* | *20.0%* | *24.0%* | *24.0%* | *55.1%* | *79.8%* |
+| *Ref: `Qwen/Qwen3-4B` (`off`)* | *4B (`2.6×`)* | *20.0%* | *24.0%* | *24.0%* | *55.1%* | *79.7%* |
 | *Ref: `Qwen/Qwen2.5-Coder-3B-Instruct`* | *3B (`2×`)* | *22.4%* | *32.0%* | *27.2%* | *62.7%* | *81.0%* |
 | *Ref: `Qwen/Qwen2.5-Coder-7B-Instruct`* | *7B (`4.6×`)* | *35.2%* | *52.0%* | *40.0%* | *74.1%* | *93.0%* |
 

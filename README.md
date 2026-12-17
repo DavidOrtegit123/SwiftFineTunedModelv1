@@ -12,7 +12,7 @@ Building a **sub-1B Qwen model specialized for Swift code generation** via compi
 
 **0.5B checkpoint.** The bf16 release passed 66 of 158 tasks (41.8%). We lack the per-task bf16 results needed to report filtered performance or a matched improvement over the base model.
 
-The table records historical full-set measurements, including compile rates. Parenthesized differences are full-set differences from the base row, not estimates of improvement on unseen tasks. SwiftEval-25 overlap has not been audited to the same standard. The "Thinking" column describes the prompting protocol only.
+The table records historical full-set measurements, including compile rates. Parenthesized differences are full-set differences from the base row, not estimates of improvement on unseen tasks. SwiftEval-25 overlap has not been audited to the same standard. The "Thinking" column describes the prompting protocol only. These runs were scored on Google Colab with the Linux-local runner in `eval/sandbox.py`, not the Docker sandbox; see [RESULTS](RESULTS.md#setup).
 
 | Model / Stage | Params | Thinking | SwiftEval-25 pass@1 | SwiftEval-25 pass@5 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile |
 |---|---:|---|---:|---:|---:|---:|---:|
@@ -31,7 +31,7 @@ The table records historical full-set measurements, including compile rates. Par
 
 **Summary of the historical measurements:**
 - `0.5B Soup(SFT v3, GRPO v3, α=0.35)` (`494M` params) scored `15.2%` `pass@1`, `32.0%` `pass@5` and `31.2%` compile on MacPaw SwiftEval-25, and `41.8%` `pass@1` and `75.9%` compile on MultiPL-E `humaneval-swift` (full set). Reference rows give context. We make no claim of independent held-out gains or of superiority over the larger reference models. The candidate was chosen by comparing public benchmark results.
-- Built on an **80/20 hybrid budget**: ~80% free Hugging Face Swift corpora verified via parallel `swiftc` + `$4.31` off-peak DeepSeek API (`794` Docker-verified unit-test tasks) + `~27` total Google Colab L4 compute units across all experiments.
+- Built on an **80/20 hybrid budget**: ~80% free Hugging Face Swift corpora verified via parallel `swiftc` + about `$4.52` of recorded off-peak DeepSeek API usage (`794` Docker-verified unit-test tasks) + `~27` total Google Colab L4 compute units across all experiments.
 
 ## Round 4 research note (December 2026)
 
@@ -46,7 +46,7 @@ Round 4 built a private, calibrated measurement tier rather than a new release. 
 - **The SFT gain is clear.** The 187-row SFT gained +20.5 points over stock (95% CI +10.5 to +30.5).
 - **The release comparison is unresolved.** The release's +2.0 points over the 187-row model has a 95% CI of −8.0 to +12.0. The tier can neither separate the two models nor show that they are equivalent.
 - **Authorship caveat.** The tier tasks were written by DeepSeek. All trained models saw DeepSeek-authored data, and stock did not.
-- **No clear transfer.** On public HumanEval-Swift, under the same decoding, the 187-row model scored 27.8% against stock's 25.6%: +2.2 points, 95% CI −3.8 to +8.2. Compilation rose from 56.3% to 68.4%. Most of the tier gain therefore looks like familiarity with the tier's style rather than general Swift skill.
+- **No clear transfer.** On public HumanEval-Swift, under the same decoding, the 187-row model scored 27.8% against stock's 25.6%: +2.2 points, 95% CI −3.8 to +8.2. Compilation rose from 56.3% to 68.4%. One plausible reason is shared authorship: DeepSeek wrote the tier tasks and the training rows. Difficulty, task mix and prompt format also differ, so the cause is not isolated.
 
 The released checkpoint is unchanged. Details are in [`RESULTS.md`](RESULTS.md#round-4-a-private-calibrated-measurement-tier).
 
@@ -61,7 +61,7 @@ The released checkpoint is unchanged. Details are in [`RESULTS.md`](RESULTS.md#r
 4. **Phase 3 — Compiler-Reward GRPO (RLVR) & Model Soup (Done — v1, v2, v3)**
    Balanced `40/60` stratified GRPO v3 (`41.1%` HE / `79.7%` compile / `28.0%` SE compile) + `Soup(α=0.35)` (`15.2%` SE / `32.0%` SE `pass@5` / `41.8%` HE), all historical full-set measurements.
 5. **Phase 4 — Release & Quantization (Done)**
-   Published [`DavidOrtegit123/SwiftCoder-0.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR) on Hugging Face, exported Apple Silicon MLX `8-bit` (`523 MB`: `40.5%` HE / `77.2%` compile, `8.8%` SE) and `4-bit` (`276 MB`: `33.5%` HE, `7.2%` SE) quantizations, and scored all results in Docker `swift:6.4` ([`release/MODEL_CARD.md`](release/MODEL_CARD.md)).
+   Published [`DavidOrtegit123/SwiftCoder-0.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR) on Hugging Face, exported Apple Silicon MLX `8-bit` (`523 MB`: `40.5%` HE / `77.2%` compile, `8.8%` SE) and `4-bit` (`276 MB`: `33.5%` HE, `7.2%` SE) quantizations, and scored the MLX variants in Docker `swift:6.4` ([`release/MODEL_CARD.md`](release/MODEL_CARD.md)).
 
 ## Evaluation benchmarks
 
