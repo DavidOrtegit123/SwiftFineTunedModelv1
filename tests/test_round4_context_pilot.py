@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from data_gen import round4_context_pilot as p
 from data_gen import round4_context_checks as c
+from tests.private_data import requires_private
 
 FIXTURE = dict(task="Check the fixture.", context="struct Probe { let n: Int }",
                signature="func checkProbe(_ p: Probe) -> Bool")
@@ -87,6 +88,7 @@ class PilotTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"pair"):
             p.reconcile(rows,logs,ledger)
 
+    @requires_private("data/synth/round4/batch9/r4_batch9_stop.json")
     def test_offline_two_waves(self):
         reply = dict(choices=[dict(message=dict(content="{}"))],
                      usage=dict(prompt_tokens=25,completion_tokens=2,

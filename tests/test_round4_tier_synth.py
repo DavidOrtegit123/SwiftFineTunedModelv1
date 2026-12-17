@@ -20,6 +20,7 @@ from data_gen import round4_tier_spec as S
 from data_gen import round4_tier_synth as T
 from eval.benchmarks import SYSTEM_PROMPT
 from scripts.colab_round2_data import format_context_prompt
+from tests.private_data import requires_private
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -450,7 +451,10 @@ class RowTests(unittest.TestCase):
         runs = T.tier_corpus_runs()
         on_disk = sorted(p for p in T.OUT_ROOT.glob("synth_v2_*") if (p / "summary.json").is_file())
         self.assertEqual(sorted(p for p in runs if p.name.startswith("synth_v2_")), on_disk)
-        self.assertIn(T.OUT_ROOT / "synth_v2_scale_2", runs)
+
+    @requires_private("data/synth/round4/synth_v2_scale_2/summary.json")
+    def test_corpus_runs_include_private_scale_2(self):
+        self.assertIn(T.OUT_ROOT / "synth_v2_scale_2", T.tier_corpus_runs())
 
     def test_holdout_hash_screen_reports_no_identifiers(self):
         from data_gen.dedup import fingerprint_record

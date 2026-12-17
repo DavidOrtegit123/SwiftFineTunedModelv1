@@ -305,8 +305,12 @@ class RowsAndRunLoop(TempDirCase):
         self.assertGreater(len({s["domain"] for s in S.plan(cfg(self.tmp, count=50))}), 20)
 
     def test_out_dir_guard(self):
+        busy = S.OUT_ROOT / f"_unittest_busy_{os.getpid()}"
+        busy.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, busy, True)
+        (busy / "existing.json").write_text("{}")
         for bad in (self.tmp / "elsewhere", S.ROOT / "data/eval/synth_v2",
-                    S.OUT_ROOT / "checkpoint15_exercism_full"):  # last: non-empty existing dir, no resume
+                    busy):  # last: non-empty existing dir, no resume
             with self.subTest(bad=str(bad)), self.assertRaises(SystemExit):
                 S.check_out_dir(bad)
         S.check_out_dir(S.OUT_ROOT / "synth_v2_does_not_exist_yet")

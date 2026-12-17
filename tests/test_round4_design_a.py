@@ -22,6 +22,7 @@ from eval import round4_eval_v2 as V2
 from eval.round4_eval import EvalConfigError
 from tests.test_round4_dataset_builder import screens
 from tests.test_round4_eval_v2 import FakePool, emitted_marker
+from tests.private_data import fixture_prior_v3_files, requires_private
 from tests.test_round4_s1 import _make_novel_record
 
 REPO = Path(__file__).resolve().parents[1]
@@ -59,6 +60,11 @@ def fixture_rows(*, n_algo: int = 52, n_ctx: int = 50, broken_ctx: int | None = 
     return sft, rl
 
 
+def populate(scaffold_manifest: dict, sft: list, rl: list) -> tuple[dict, dict]:
+    """Populate against fixture prior-v3 corpora, so the unit tests need no private data."""
+    return S.populate_design_a_manifest(scaffold_manifest, sft, rl, prior_v3_files=fixture_prior_v3_files())
+
+
 def scaffold() -> dict:
     return json.loads((REPO / S.DESIGN_A_MANIFEST_PATH).read_text())
 
@@ -78,7 +84,7 @@ class DesignAFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sft, cls.rl = fixture_rows()
-        cls.manifest, cls.reps = S.populate_design_a_manifest(scaffold(), cls.sft, cls.rl)
+        cls.manifest, cls.reps = populate(scaffold(), cls.sft, cls.rl)
         cls.fams = cls.manifest["families"]
 
     def split_ids(self, split: str) -> set[str]:
@@ -88,7 +94,9 @@ class DesignAFixture(unittest.TestCase):
 class RulesAndConfigTests(unittest.TestCase):
     def test_on_disk_scaffold_config_and_frozen_files(self):
         m = scaffold()
-        S.verify_design_a_manifest(m, populated=False, verify_reference_files=True)
+        S.verify_design_a_manifest(m, populated=False, verify_reference_files=False)
+        for name, meta in m["reference_corpora"]["public_eval"].items():  # tracked, so checked everywhere
+            self.assertEqual(S.file_sha256(REPO / meta["path"]), meta["sha256"], name)
         self.assertEqual(m["rules_hash"], S.compute_rules_hash(m))
         self.assertEqual(m["assignment_rules"]["quotas"]["per_track"], S.DESIGN_A_TRACK_QUOTAS)
         self.assertEqual(m["predecessor"]["manifest_hash"], V2.SPLIT_MANIFEST_HASH)
@@ -105,6 +113,10 @@ class RulesAndConfigTests(unittest.TestCase):
             self.assertEqual(cfg[k], v2[k], k)
         self.assertTrue(cfg["decoding"]["sealed_test"]["locked"])
         self.assertFalse(cfg["decoding"]["sealed_test"]["allow_scoring"])
+
+    @requires_private(*S.DEFAULT_PRIOR_V3_FILES.values())
+    def test_private_prior_v3_corpora_match_scaffold_hashes(self):
+        S.verify_design_a_manifest(scaffold(), populated=False, verify_reference_files=True)
 
     def test_config_tampering_and_cross_version_rejected(self):
         v2 = json.loads((REPO / V2.V2_CONFIG_PATH).read_text())
@@ -178,7 +190,7 @@ class ExactQuotaTests(DesignAFixture):
     def test_deterministic_and_permutation_invariant(self):
         order = list(range(len(self.sft)))
         random.Random(2026).shuffle(order)
-        other, _ = S.populate_design_a_manifest(
+        other, _ = populate(
             scaffold(), [self.sft[i] for i in order], [self.rl[i] for i in reversed(order)])
         self.assertEqual({f: m["split"] for f, m in other["families"].items()},
                          {f: m["split"] for f, m in self.fams.items()})
@@ -198,7 +210,7 @@ class ShortageAndEligibilityTests(unittest.TestCase):
     def test_one_missing_context_family_stops_without_borrowing(self):
         sft, rl = fixture_rows(n_algo=60, broken_ctx=7)
         with self.assertRaisesRegex(S.SplitManifestError, r"context_unit: 49 eligible < 50 required"):
-            S.populate_design_a_manifest(scaffold(), sft, rl)
+            populate(scaffold(), sft, rl)
 
     def test_assignment_never_borrows(self):
         fams = [{"family_id": f"a{i:03d}", "track": "algo_unit", "category": "c", "eligible_for_holdout": True}
@@ -337,8 +349,8 @@ class BuilderRoutingTests(DesignAFixture):
                           for r in self.sft])
 
     def test_rules_or_config_mismatch_refused(self):
-        other = S.create_design_a_scaffold(salt="another-salt")
-        m, _ = S.populate_design_a_manifest(other, self.sft, self.rl)
+        other = S.create_design_a_scaffold(prior_v3_files=fixture_prior_v3_files(), salt="another-salt")
+        m, _ = populate(other, self.sft, self.rl)
         v = self.refused(manifest=m)
         self.assertTrue(any("not the bound" in x for x in v), v)
         cfg = design_a_config()
@@ -427,7 +439,7 @@ class ScoringBindingTests(DesignAFixture):
                 self.score([{"task_id": tid, "seed": 101, "text": "x"}])
         with self.assertRaises(V2.ReportBindingError):
             self.score(self.completions(), manifest=scaffold())
-        other, _ = S.populate_design_a_manifest(S.create_design_a_scaffold(salt="x"), self.sft, self.rl)
+        other, _ = populate(S.create_design_a_scaffold(prior_v3_files=fixture_prior_v3_files(), salt="x"), self.sft, self.rl)
         with self.assertRaises(V2.ReportBindingError):
             self.score(self.completions(), manifest=other)
 

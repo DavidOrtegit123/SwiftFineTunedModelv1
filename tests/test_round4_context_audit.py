@@ -21,9 +21,12 @@ from data_gen.round4_context_audit import (
     verify_all,
 )
 from data_gen.round4_lineage import _read_jsonl, reconcile_continuation
+from tests.private_data import requires_private
 from data_gen.round4_numeric_audit import AUDIT_DIR as NUMERIC_AUDIT_DIR, validate_batch23_final_decision
 
 
+@requires_private(BASE / "checkpoint2_snapshot/sha256.json", BASE / "r4_batch6_queue.jsonl",
+                  BASE / "checkpoint5_partial_snapshot", BASE / "checkpoint5_audit/audit_evidence.json")
 class TestRound4ContextAudit(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
