@@ -2,7 +2,9 @@
 
 Building a **sub-1B Qwen model specialized for Swift code generation** via compiler-verified SFT and compiler-in-the-loop RL (GRPO / RLVR), benchmarked on **MacPaw SwiftEval-25** and **MultiPL-E `humaneval-swift`**.
 
-**Published model on Hugging Face:** [`DavidOrtegit123/SwiftCoder-0.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR) (`494M` params, `bf16` `955 MB`, Apache 2.0).
+**Published models on Hugging Face:** [`DavidOrtegit123/SwiftCoder-0.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR) (`494M` params, `bf16` `955 MB`, Apache 2.0) and [`DavidOrtegit123/SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR).
+
+**Full results, methods and lessons:** [`RESULTS.md`](RESULTS.md).
 
 ## Historical results (`Swift 6.4.3`, `-swift-version 5 -Onone`)
 
@@ -46,7 +48,7 @@ Round 4 built a private, calibrated measurement tier rather than a new release. 
 - **Authorship caveat.** The tier tasks were written by DeepSeek. All trained models saw DeepSeek-authored data, and stock did not.
 - **No clear transfer.** On public HumanEval-Swift, under the same decoding, the 187-row model scored 27.8% against stock's 25.6%: +2.2 points, 95% CI −3.8 to +8.2. Compilation rose from 56.3% to 68.4%. Most of the tier gain therefore looks like familiarity with the tier's style rather than general Swift skill.
 
-The released checkpoint is unchanged.
+The released checkpoint is unchanged. Details are in [`RESULTS.md`](RESULTS.md#round-4-a-private-calibrated-measurement-tier).
 
 ## Roadmap
 
@@ -90,6 +92,7 @@ uv run python -m eval.benchmarks export --out data/eval/baseline_prompts.jsonl
 ## Repo Layout
 
 ```text
+├── RESULTS.md                 # Full results, methods and lessons
 ├── eval/
 │   ├── benchmarks.py          # Prompt export, <think>/code extraction, Swift assembly
 │   ├── fetch_humaneval_swift.py
