@@ -16,3 +16,10 @@ checkpoints/
 # OS / editors
 .DS_Store
 .ipynb_checkpoints/
+
+# Internal notes stay local (README and release/ model cards stay tracked)
+/docs/**/*.md
+/results/**/*.md
+/CLAUDE.md
+/AGENTS.md
+/GEMINI.md

@@ -30,7 +30,6 @@ The table records historical full-set measurements, including compile rates. Par
 **Summary of the historical measurements:**
 - `0.5B Soup(SFT v3, GRPO v3, α=0.35)` (`494M` params) scored `15.2%` `pass@1`, `32.0%` `pass@5` and `31.2%` compile on MacPaw SwiftEval-25, and `41.8%` `pass@1` and `75.9%` compile on MultiPL-E `humaneval-swift` (full set). Reference rows give context. We make no claim of independent held-out gains or of superiority over the larger reference models. The candidate was chosen by comparing public benchmark results.
 - Built on an **80/20 hybrid budget**: ~80% free Hugging Face Swift corpora verified via parallel `swiftc` + `$4.31` off-peak DeepSeek API (`794` Docker-verified unit-test tasks) + `~27` total Google Colab L4 compute units across all experiments.
-- Full ablation analysis and error taxonomy: [`results/ablation_summary.md`](results/ablation_summary.md).
 
 ## Round 4 research note (December 2026)
 
@@ -47,7 +46,7 @@ Round 4 built a private, calibrated measurement tier rather than a new release. 
 - **Authorship caveat.** The tier tasks were written by DeepSeek. All trained models saw DeepSeek-authored data, and stock did not.
 - **No clear transfer.** On public HumanEval-Swift, under the same decoding, the 187-row model scored 27.8% against stock's 25.6%: +2.2 points, 95% CI −3.8 to +8.2. Compilation rose from 56.3% to 68.4%. Most of the tier gain therefore looks like familiarity with the tier's style rather than general Swift skill.
 
-The released checkpoint is unchanged. Methods, gates, costs, the full ladder and disclosures are in [`results/round4_calibrated_tier_report.md`](results/round4_calibrated_tier_report.md).
+The released checkpoint is unchanged.
 
 ## Roadmap
 
@@ -103,7 +102,7 @@ uv run python -m eval.benchmarks export --out data/eval/baseline_prompts.jsonl
 │   └── baseline_prompts.jsonl # 183 exported prompts fetched directly by Colab
 ├── notebooks/
 │   └── 01_baseline_sweep.ipynb
-└── results/                   # Scored JSON reports & baseline_summary.md
+└── results/                   # Scored JSON reports
 ```
 
 ---
