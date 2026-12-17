@@ -1,0 +1,75 @@
+{
+ "created_utc": "2026-12-16T17:29:59.492172+00:00",
+ "families": {},
+ "families_frozen": false,
+ "manifest_hash": "d5628a4ff710e6f9cf26a07432b7f6c019d1bc95e6f61fb7e85c0b02c9740f55",
+ "population_report": null,
+ "rules": {
+  "algorithm": "sha256_form_stratified_exact_quota_alternating_v1",
+  "eligibility": {
+   "exclude_batch_prefix": "pilot_",
+   "generator_version": "r4-cal-tier-v1",
+   "one_member_per_family": true,
+   "require_explicit_member_flags": {
+    "holdout_eligible": true,
+    "independently_verified": true,
+    "repaired": false,
+    "train_only": false
+   },
+   "require_paired_view_agreement": [
+    "family_id",
+    "track",
+    "category",
+    "train_only",
+    "holdout_eligible",
+    "independently_verified",
+    "repaired",
+    "form",
+    "batch"
+   ],
+   "require_paired_views": [
+    "sft",
+    "rl"
+   ],
+   "source": "deepseek_cal_tier"
+  },
+  "eval_config_base": {
+   "config_hash": "71130cedb0bb5ca9668698417ff9f6036ffcf18f20cf9fca80acf85d05f304cd",
+   "path": "configs/round4_eval_config_design_a.json"
+  },
+  "forms": {
+   "algorithm": {
+    "share_per_10": 4,
+    "track": "algo_unit"
+   },
+   "context_function": {
+    "share_per_10": 3,
+    "track": "context_unit"
+   },
+   "context_type": {
+    "share_per_10": 3,
+    "track": "context_unit"
+   }
+  },
+  "salt": "swiftcoder-round4-cal-tier-v1",
+  "sealed_guard": {
+   "allow_sealed_scoring": false,
+   "max_sealed_evaluations": 1,
+   "requires_astra_finalist_lock": true,
+   "sealed_eval_locked": true,
+   "sealed_split": "sealed_cal"
+  },
+  "size": {
+   "minimum_per_split": 80,
+   "target_per_split": 100
+  },
+  "splits": [
+   "dev_cal",
+   "sealed_cal"
+  ],
+  "tier_version": "r4-cal-tier-v1"
+ },
+ "rules_hash": "7fbea6938b22a500639216b9971be2526c85432b5dee7a9dccee0fb93f8f6c5b",
+ "schema_version": "round4.split_manifest.cal_tier.v1",
+ "status": "scaffold"
+}

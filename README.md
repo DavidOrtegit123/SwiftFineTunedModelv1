@@ -32,6 +32,23 @@ The table records historical full-set measurements, including compile rates. Par
 - Built on an **80/20 hybrid budget**: ~80% free Hugging Face Swift corpora verified via parallel `swiftc` + `$4.31` off-peak DeepSeek API (`794` Docker-verified unit-test tasks) + `~27` total Google Colab L4 compute units across all experiments.
 - Full ablation analysis and error taxonomy: [`results/ablation_summary.md`](results/ablation_summary.md).
 
+## Round 4 research note (December 2026)
+
+Round 4 built a private, calibrated measurement tier rather than a new release. It has 200 contract-checked Swift task families, split into a 100-family development half and a 100-family sealed half that remains locked and unused. On the development half, using frozen decoding with two seeds and a paired task bootstrap:
+
+| Model | pass@1 | Compile |
+|---|---:|---:|
+| Stock `Qwen2.5-Coder-0.5B-Instruct` | 19.0% | 44.0% |
+| Stock + full SFT on 187 compiler-verified rows | 39.5% | 71.0% |
+| Published `SwiftCoder-0.5B-RLVR` | 41.5% | 80.5% |
+
+- **The SFT gain is clear.** The 187-row SFT gained +20.5 points over stock (95% CI +10.5 to +30.5).
+- **The release comparison is unresolved.** The release's +2.0 points over the 187-row model has a 95% CI of −8.0 to +12.0. The tier can neither separate the two models nor show that they are equivalent.
+- **Authorship caveat.** The tier tasks were written by DeepSeek. All trained models saw DeepSeek-authored data, and stock did not.
+- **No clear transfer.** On public HumanEval-Swift, under the same decoding, the 187-row model scored 27.8% against stock's 25.6%: +2.2 points, 95% CI −3.8 to +8.2. Compilation rose from 56.3% to 68.4%. Most of the tier gain therefore looks like familiarity with the tier's style rather than general Swift skill.
+
+The released checkpoint is unchanged. Methods, gates, costs, the full ladder and disclosures are in [`results/round4_calibrated_tier_report.md`](results/round4_calibrated_tier_report.md).
+
 ## Roadmap
 
 1. **Phase 0 — Water-Testing Baseline Sweep (Done)**

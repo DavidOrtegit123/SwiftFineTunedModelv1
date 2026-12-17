@@ -1,0 +1,234 @@
+{
+ "compiler": {
+  "compile_timeout_s": 60,
+  "docker_image": "swift@sha256:ba9cf5581a1e3995eea88826033863114e2dbca8c0e7f6af1988d7cbb3fdce40",
+  "docker_image_tag": "swift:6.4-bookworm",
+  "flags": [
+   "-swift-version",
+   "5",
+   "-Onone"
+  ],
+  "host_execution_forbidden": true,
+  "pass_marker_policy": "r4-marker-v2",
+  "run_timeout_s": 5,
+  "sandbox_flags": [
+   "--network",
+   "none",
+   "--read-only",
+   "--cap-drop",
+   "ALL"
+  ]
+ },
+ "config_hash": "5e3cef668c08c666a6a9a239f7a9c5b8dd4817aabf7bd1279fc52696180dc350",
+ "created_utc": "2026-12-16T17:29:59.494367+00:00",
+ "decoding": {
+  "private_dev": {
+   "do_sample": true,
+   "max_new_tokens": 1024,
+   "samples_per_problem_per_seed": 1,
+   "seeds": [
+    101,
+    202
+   ],
+   "temperature": 0.2,
+   "thinking": "off",
+   "top_k": 0,
+   "top_p": 0.95
+  },
+  "public_final_humaneval_swift": {
+   "do_sample": false,
+   "max_new_tokens": 1024,
+   "n_samples": 1,
+   "seed": 101,
+   "temperature": 0.0,
+   "thinking": "off",
+   "top_k": 0,
+   "top_p": 1.0
+  },
+  "public_final_swifteval": {
+   "do_sample": true,
+   "excluded_apple_only_ids": [
+    3,
+    23,
+    25
+   ],
+   "historical_n5_label": "swifteval_n5_historical",
+   "max_new_tokens": 1024,
+   "n_samples": 20,
+   "seed": 101,
+   "temperature": 0.2,
+   "thinking": "off",
+   "top_k": 0,
+   "top_p": 0.95
+  },
+  "sealed_test": {
+   "allow_scoring": false,
+   "do_sample": true,
+   "locked": true,
+   "max_evaluations": 1,
+   "max_new_tokens": 1024,
+   "requires_astra_finalist_lock": true,
+   "samples_per_problem_per_seed": 1,
+   "seeds": [
+    101,
+    202
+   ],
+   "temperature": 0.2,
+   "thinking": "off",
+   "top_k": 0,
+   "top_p": 0.95
+  }
+ },
+ "frozen": true,
+ "holdout_quotas": {
+  "per_form_minimum": {
+   "algorithm": 32,
+   "context_function": 24,
+   "context_type": 24
+  },
+  "per_form_target": {
+   "algorithm": 40,
+   "context_function": 30,
+   "context_type": 30
+  },
+  "representatives_per_family": 1,
+  "splits": [
+   "dev_cal",
+   "sealed_cal"
+  ]
+ },
+ "marker_policy": {
+  "emission": "after all tests, print(\"\\n\" + marker): the marker starts on a fresh line",
+  "marker_entropy_bits": 128,
+  "marker_format": "{prefix}_{32 lowercase hex}__",
+  "marker_prefix": "__SWIFT_UNIT_PASS",
+  "marker_source": "secrets.token_hex per job, never persisted",
+  "pass_rule": "run status ok and exactly one stdout line equal to the marker and exactly one occurrence",
+  "redact_diagnostics": true,
+  "redaction_token": "<redacted-pass-marker>",
+  "reject_code_mentioning_prefixes": [
+   "__SWIFTBENCH_PASS",
+   "__SWIFT_UNIT_PASS"
+  ],
+  "version": "r4-marker-v2"
+ },
+ "marker_policy_hash": "c32ddd6c9efac9bc1215aa4fa9f49daf623bcaff8e3fe2a2104cd0b7c8f16ffa",
+ "prompt_format": {
+  "template_hashes": {
+   "humaneval_user_template": "288dc817be482e9fabbe1997190b6f1892bb47e5176e4004ae8b0b2aec7a9658",
+   "round4_algo_user_template": "32d7b403fb2ed65028418b2a3577a0967a2ea7f3c17e59d06affa99d5685dac8",
+   "round4_context_user_template": "ee56ea8d414803d29aa5985d0d519b7ba44a4e9f8005240159fb17611b7a4d66",
+   "swifteval_context_block": "748522534a2eb9ad23f55a17b2728ccc131644cfd05c1bc302249c69285abf65",
+   "swifteval_user_template": "016161948aecb615a995baad381389e19f56c821955b290bb2aed75a41796217",
+   "system_prompt": "7fd42ef2c963c575a67188a9f3299378abc5ba3882321e884df80717f672c18e"
+  },
+  "templates": {
+   "humaneval_user_template": "Complete the following Swift function.\n\n```swift\n{prompt}\n```\n\nReturn only the complete Swift implementation (including the full function declaration and any needed imports or helpers) in a single ```swift code block. Do not include tests, assert statements, or example usage.",
+   "round4_algo_user_template": "Write a Swift function for the following task.\n\nTask: {task}\n\nImplement this function:\n```swift\n{entrypoint}\n```\n\nReturn only the complete Swift implementation in a single ```swift code block. Do not include tests, example usage, or a main function.",
+   "round4_context_user_template": "Write Swift code for the following task.\n\nTask: {task}\n\n{context_block}Implement this declaration:\n```swift\n{entrypoint}\n```\n\nReturn only the complete Swift implementation in a single ```swift code block. Do not include tests, example usage, or a main function.",
+   "swifteval_context_block": "These declarations already exist. Use them but do not repeat them:\n```swift\n{context}\n```\n\n",
+   "swifteval_user_template": "Write Swift code for the following task.\n\nTask: {query}\n\n{context_block}Implement this declaration:\n```swift\n{entrypoint}\n```\n\nReturn only the complete Swift implementation in a single ```swift code block. Do not include tests, example usage, or a main function.",
+   "system_prompt": "You are an expert Swift programmer."
+  },
+  "thinking": "off"
+ },
+ "provenance": {
+  "base_config_hash": "71130cedb0bb5ca9668698417ff9f6036ffcf18f20cf9fca80acf85d05f304cd",
+  "base_config_path": "configs/round4_eval_config_design_a.json",
+  "inherits_design_a_sections_unchanged": true,
+  "split_rules_hash": "7fbea6938b22a500639216b9971be2526c85432b5dee7a9dccee0fb93f8f6c5b",
+  "split_rules_path": "configs/round4_split_manifest_cal_tier.json",
+  "split_rules_schema_version": "round4.split_manifest.cal_tier.v1"
+ },
+ "report_binding": {
+  "applies_to": [
+   "pilot_report",
+   "dev_cal_reports"
+  ],
+  "report_schema_version": "round4.eval_report.cal_tier.v1",
+  "require_matching_config_hash": true,
+  "require_matching_marker_policy_hash": true,
+  "require_matching_split_rules_hash": true
+ },
+ "schema_version": "round4.eval_config.cal_tier.v1",
+ "scoring": {
+  "guardrails": [
+   "dev_compile_rate",
+   "context_pass_at_1",
+   "context_compile_rate",
+   "algo_pass_at_1",
+   "algo_compile_rate"
+  ],
+  "paired_bootstrap": {
+   "ci_indices": [
+    500,
+    19499
+   ],
+   "draws": 20000,
+   "reset_rng_per_comparison": true,
+   "seed": 42
+  },
+  "primary_metric": "dev_pass_at_1",
+  "promotion_gates": {
+   "baseline_model_tag": "SwiftCoder-0.5B-RLVR",
+   "max_algo_pass_at_1_regression_pp": 2.0,
+   "require_both_decoding_seeds": true,
+   "require_context_compile_gain": true,
+   "require_dev_pass_at_1_gain": true,
+   "require_paired_family_sensitivity": true
+  },
+  "selection_tiebreakers": [
+   "dev_pass_at_1",
+   "dev_compile_rate",
+   "cost_metric"
+  ],
+  "task_level_outcomes_required": true
+ },
+ "seeds": {
+  "bootstrap_seed": 42,
+  "decoding_seeds": [
+   101,
+   202
+  ],
+  "training_seeds": [
+   42
+  ]
+ },
+ "tier": {
+  "analysis": {
+   "bootstrap": "paired over tasks",
+   "bootstrap_draws": 20000,
+   "bootstrap_seed": 42,
+   "default_selection_rule": "paired 95% CI on dev_cal excludes zero and no form loses more than 10 points",
+   "primary": "pooled pass@1"
+  },
+  "harness": {
+   "persist_before_guards": true,
+   "stderr_head_bytes": 4096,
+   "stop_on_first_job_error": true
+  },
+  "pilot": {
+   "band_inclusive": [
+    "3/20",
+    "1/2"
+   ],
+   "decoding_section": "private_dev",
+   "form_quotas": {
+    "algorithm": 16,
+    "context_function": 12,
+    "context_type": 12
+   },
+   "max_rounds": 2,
+   "size": 40,
+   "stock_model": {
+    "repo": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+    "revision": "ea3f2471cf1b1f0db85067f1ef93848e38e88c25"
+   }
+  },
+  "scorable_splits": [
+   "pilot",
+   "dev_cal"
+  ],
+  "tier_version": "r4-cal-tier-v1"
+ }
+}
