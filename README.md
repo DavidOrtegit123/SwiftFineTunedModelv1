@@ -2,7 +2,7 @@
 
 Building a **sub-1B Qwen model specialized for Swift code generation** via compiler-verified SFT and compiler-in-the-loop RL (GRPO / RLVR), benchmarked on **MacPaw SwiftEval-25** and **MultiPL-E `humaneval-swift`**.
 
-**Published models on Hugging Face:** [`DavidOrtegit123/SwiftCoder-0.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR) (`494M` params, `bf16` `955 MB`, Apache 2.0) and [`DavidOrtegit123/SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR).
+**Published models on Hugging Face:** [`DavidOrtegit123/SwiftCoder-0.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR) (`494M` params, `bf16` `988 MB`, Apache 2.0; the [training data](release/MODEL_CARD.md#data-sources-and-licenses) has its own licenses) and [`DavidOrtegit123/SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR).
 
 **Full results, methods and lessons:** [`RESULTS.md`](RESULTS.md).
 

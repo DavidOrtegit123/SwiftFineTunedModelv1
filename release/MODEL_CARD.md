@@ -73,7 +73,7 @@ Scored with Swift `6.4.3` on Google Colab, which used the Linux-local runner in 
 ### Highlights (historical full-set measurements)
 - **SwiftEval-25 (`n=5`, `temp=0.2`):** `15.2%` `pass@1`, `32.0%` `pass@5` (`8/25`) and `31.2%` compile rate, (base model: `8.0%` `pass@1`, `12.8%` compile). Reference models appear in the table for context. Candidate checkpoints were compared on these public results.
 - **MultiPL-E `humaneval-swift` (`n=1`, greedy):** `41.8%` `pass@1` (66/158) and `75.9%` compile rate. These rates include the overlapping tasks listed in the appendix.
-- **Compact & fast:** `955 MB` in `bf16`, `523 MB` in MLX 8-bit, `276 MB` in MLX 4-bit — runs locally at ~150+ tok/s on Apple Silicon.
+- **Compact & fast:** `988 MB` in `bf16`, `523 MB` in MLX 8-bit, `276 MB` in MLX 4-bit. The 8-bit version ran at about 160 tok/s in our Apple Silicon benchmark runs.
 - **Larger sibling:** [`DavidOrtegit123/SwiftCoder-1.5B-RLVR`](https://huggingface.co/DavidOrtegit123/SwiftCoder-1.5B-RLVR) (`55.1%` HumanEval-Swift and `82.3%` compile on the full set, historical, with the same overlap caveat).
 
 ## Quantization Sensitivity (Apple Silicon MLX)
@@ -82,7 +82,7 @@ Because a `0.5B` model is already under `1 GB` in full `bf16`, we ran `8-bit` an
 
 | Format | Disk Size | SwiftEval-25 pass@1 | SwiftEval-25 compile | HumanEval-Swift pass@1 | HumanEval-Swift compile | Recommendation |
 |---|---:|---:|---:|---:|---:|---|
-| **`bf16` (this repo)** | `955 MB` | **15.2%** (`32.0%` pass@5) | **31.2%** | **41.8%** | **75.9%** | Reference format; fits easily on any Mac / modern iPhone |
+| **`bf16` (this repo)** | `988 MB` | **15.2%** (`32.0%` pass@5) | **31.2%** | **41.8%** | **75.9%** | Reference format, and the only one in this repo |
 | **`MLX 8-bit`** (`8.5 bpw`) | `523 MB` | 8.8% (`12.0%` pass@5) | 22.4% | **40.5%** | **77.2%** | Smaller; scored lower on SwiftEval-25 and similar on HumanEval-Swift |
 | **`MLX 4-bit`** (`4.5 bpw`) | `276 MB` | 7.2% (`8.0%` pass@5) | 19.2% | 33.5% | 70.3% | Smallest; scored lower on both benchmarks |
 
@@ -93,12 +93,31 @@ Because a `0.5B` model is already under `1 GB` in full `bf16`, we ran `8-bit` an
 ### 1. 80/20 Hybrid Compiler-Verified Dataset (`5,367` SFT train / `237` val / `1,184` RLVR problems)
 - **~80% Free Open-Source Swift Corpora (Swift 6.4 `swiftc -typecheck` verified):**
   - Filtered from `OpenCoder-LLM/opc-sft-stage1`, `OpenCoder-LLM/opc-sft-stage2`, `ise-uiuc/Magicoder-OSS-Instruct-75K`, `ise-uiuc/Magicoder-Evol-Instruct-110K`, and `nickrosh/Evol-Instruct-Code-80k-v1` (Apple-only frameworks removed; every file verified with `swiftc`).
-  - **Deterministic context splitting (`536` weighted rows):** Automatically splits multi-declaration compiling Swift files into pre-existing `protocol`/`enum`/`typealias` context + target implementation without redeclaration (cutting SwiftEval `redeclaration` errors by >90%).
-  - **`nuprl/MultiPL-E` `mbpp-swift` (`390` clean unit-test RL problems):** Verified solutions via open teacher `Qwen/Qwen2.5-Coder-7B-Instruct`.
+  - **Deterministic context splitting (`536` weighted rows):** Automatically splits multi-declaration compiling Swift files into pre-existing `protocol`/`enum`/`typealias` context + target implementation without redeclaration (SwiftEval `redeclaration` errors fell from 46 of 125 answers in SFT v1 to 4 in SFT v2 and 8 in SFT v3).
+  - **`nuprl/MultiPL-E` `mbpp-swift` (`390` unit-test RL problems, also used for `542` SFT rows):** Verified solutions via open teacher `Qwen/Qwen2.5-Coder-7B-Instruct`.
 - **~20% Targeted Unit-Test-Verified Swift Gold (`794` tasks, Docker `swift:6.4` executed):**
   - `303` context-given protocol/generic/`indirect enum`/`Codable`/`@propertyWrapper`/`Error`/concurrency/mini-system tasks (`deepseek-v4-pro`, thinking disabled) with anti-redeclaration verification + exact-line compiler/assertion self-repair.
   - `491` medium/hard algorithmic & Swift type-safety tasks (`deepseek-flash`, thinking disabled) with 6–12 edge-case `assert(...)` checks each.
 - **Overlap checks:** Candidates were screened with automated 6-gram overlap, Jaccard similarity and declaration identifier matching against the SwiftEval and HumanEval-Swift problems. A later audit found that these checks missed translated solutions and modified versions of HumanEval tasks (see the overlap note and appendix).
+
+### Data sources and licenses
+
+Rows are SFT training rows, including repeated rows used as weights. Licenses are the ones each dataset states on its own page.
+
+| Source | SFT rows | Stated license |
+|---|---:|---|
+| `OpenCoder-LLM/opc-sft-stage1` (real-user and Infinity-Instruct subsets) | 1,637 | MIT |
+| `OpenCoder-LLM/opc-sft-stage2` (Evol and McEval subsets) | 357 | MIT |
+| `ise-uiuc/Magicoder-OSS-Instruct-75K` | 1,041 | MIT |
+| `ise-uiuc/Magicoder-Evol-Instruct-110K` | 177 | Apache 2.0 |
+| `nickrosh/Evol-Instruct-Code-80k-v1` | 34 | **CC BY-NC-SA 4.0 (non-commercial)** |
+| `nuprl/MultiPL-E` `mbpp-swift`, solved by `Qwen2.5-Coder-7B-Instruct` | 542 | MIT |
+| DeepSeek-written tasks and solutions | 1,043 | Generated for this project |
+| Context splits made from collected Swift rows | 536 | Follows the source row |
+
+- **Some of this data was written by OpenAI models.** Magicoder-OSS states that it was generated with GPT-3.5, and the dataset behind Magicoder-Evol with GPT-4. The OpenCoder real-user subset draws on shared GPT conversations. OpenAI's terms may apply to that data.
+- **Upstream licenses can differ.** For example, Infinity-Instruct itself is listed as CC BY-SA 4.0.
+- **Before commercial use,** review these sources yourself. The Apache 2.0 label on this repository follows the base model and does not relicense the training data.
 
 ### 2. Full `bf16` SFT v3
 - Full-parameter `bf16` fine-tuning on `Qwen/Qwen2.5-Coder-0.5B-Instruct` with assistant-only loss masking, `lr=2e-5` cosine schedule, effective batch size `32`, 3 epochs (best checkpoint selected by validation loss `0.4538` at epoch 2).
@@ -114,6 +133,8 @@ Because a `0.5B` model is already under `1 GB` in full `bf16`, we ran `8-bit` an
 ---
 
 ## Quick Usage
+
+> **Loading fix, December 2026.** Earlier copies of this repository were saved in a config format that `transformers` 4.x misreads. It silently used the wrong position setting (`rope_theta` 10,000 instead of 1,000,000), which degrades the output, and the tokenizer could fail to load. If you use 4.x, download `config.json` and `tokenizer_config.json` again. The weights have not changed. Checked with 4.57.1 and 5.27.0, which now give the same answer to the example below.
 
 ### Python (`transformers`)
 ```python
@@ -137,8 +158,9 @@ print(tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_token
 ### Apple Silicon (`mlx-lm`)
 ```bash
 pip install mlx-lm
-# Full bf16 (955 MB, highest accuracy — recommended for 0.5B):
+# Full bf16 (988 MB):
 mlx_lm.generate --model DavidOrtegit123/SwiftCoder-0.5B-RLVR \
+  --system-prompt "You are an expert Swift programmer." --max-tokens 512 \
   --prompt "Write a Swift function that validates balanced brackets (), [], {}."
 ```
 
@@ -150,7 +172,7 @@ mlx_lm.generate --model DavidOrtegit123/SwiftCoder-0.5B-RLVR \
 - Always compile and test generated Swift code before shipping to production.
 
 ## License & Attribution
-- Derived from [`Qwen/Qwen2.5-Coder-0.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct) under the **Apache 2.0** license.
+- Derived from [`Qwen/Qwen2.5-Coder-0.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct) under the **Apache 2.0** license. The training data has its own licenses, one of them non-commercial. See [Data sources and licenses](#data-sources-and-licenses).
 - Source code, eval harness, and ablation logs: [SwiftFineTunedModelv1](https://github.com/DavidOrtegit123/SwiftFineTunedModelv1).
 
 ---
