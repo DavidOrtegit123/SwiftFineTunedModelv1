@@ -64,6 +64,25 @@ Scored with Swift `6.4.3` on Google Colab, which used the Linux-local runner in 
   - **~80% open-source Swift corpora** (`OpenCoder-LLM/opc-sft-stage1/2`, `Magicoder-OSS/Evol-Instruct`, `Evol-Instruct-Code-80k`, `mbpp-swift`) filtered for Apple-only imports, automated overlap checks (which missed some HumanEval translations and variants; see the overlap note) and `swiftc` verification, plus `536` deterministic protocol/enum context-split rows.
   - **~20% targeted unit-test-verified Swift tasks** (`794` Docker `swift:6.4` executed tasks: `303` context/protocol/generic/`Codable`/`@propertyWrapper`/concurrency tasks + `491` algorithmic/Swift-typing tasks with exact-line compiler/assertion self-repair).
 
+### Data sources and licenses
+
+Rows are SFT training rows, including repeated rows used as weights. Licenses are the ones each dataset states on its own page.
+
+| Source | SFT rows | Stated license |
+|---|---:|---|
+| `OpenCoder-LLM/opc-sft-stage1` (real-user and Infinity-Instruct subsets) | 1,637 | MIT |
+| `OpenCoder-LLM/opc-sft-stage2` (Evol and McEval subsets) | 357 | MIT |
+| `ise-uiuc/Magicoder-OSS-Instruct-75K` | 1,041 | MIT |
+| `ise-uiuc/Magicoder-Evol-Instruct-110K` | 177 | Apache 2.0 |
+| `nickrosh/Evol-Instruct-Code-80k-v1` | 34 | **CC BY-NC-SA 4.0 (non-commercial)** |
+| `nuprl/MultiPL-E` `mbpp-swift`, solved by `Qwen2.5-Coder-7B-Instruct` | 542 | MIT |
+| DeepSeek-written tasks and solutions | 1,043 | Generated for this project |
+| Context splits made from collected Swift rows | 536 | Follows the source row |
+
+- **Some of this data was written by OpenAI models.** Magicoder-OSS states that it was generated with GPT-3.5, and the dataset behind Magicoder-Evol with GPT-4. The OpenCoder real-user subset draws on shared GPT conversations. OpenAI's terms may apply to that data.
+- **Upstream licenses can differ.** For example, Infinity-Instruct itself is listed as CC BY-SA 4.0.
+- **Before commercial use,** review these sources yourself. The Apache 2.0 label on this repository follows the base model and does not relicense the training data.
+
 ### 2. Full `bf16` SFT
 - Full-parameter `bf16` fine-tuning on `Qwen/Qwen2.5-Coder-1.5B-Instruct` with assistant-only loss masking, `lr=1.5e-5` cosine schedule, effective batch size `32`, 3 epochs (best checkpoint selected by validation loss `0.3590` at epoch 2).
 
@@ -78,6 +97,8 @@ Scored with Swift `6.4.3` on Google Colab, which used the Linux-local runner in 
 ---
 
 ## Quick Usage
+
+> **Loading fix, December 2026.** Earlier copies of this repository were saved in a config format that `transformers` 4.x misreads. It silently used the wrong position setting (`rope_theta` 10,000 instead of 1,000,000), which degrades the output, and the tokenizer could fail to load. If you use 4.x, download `config.json` and `tokenizer_config.json` again. The weights have not changed. We checked that both files load correctly with 4.57.1 and 5.27.0. The same fix was tested with full generation on the 0.5B model.
 
 ### Python (`transformers`)
 ```python
@@ -102,6 +123,7 @@ print(tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_token
 ```bash
 pip install mlx-lm
 mlx_lm.generate --model DavidOrtegit123/SwiftCoder-1.5B-RLVR \
+  --system-prompt "You are an expert Swift programmer." --max-tokens 512 \
   --prompt "Write a Swift function that validates balanced brackets (), [], {}."
 ```
 
@@ -112,7 +134,7 @@ mlx_lm.generate --model DavidOrtegit123/SwiftCoder-1.5B-RLVR \
 - Always compile and test generated Swift code before shipping to production.
 
 ## License & Attribution
-- Derived from [`Qwen/Qwen2.5-Coder-1.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct) under the **Apache 2.0** license.
+- Derived from [`Qwen/Qwen2.5-Coder-1.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct) under the **Apache 2.0** license. The training data has its own licenses, one of them non-commercial. See [Data sources and licenses](#data-sources-and-licenses).
 - Source code, eval harness, and full ablation logs: [SwiftFineTunedModelv1](https://github.com/DavidOrtegit123/SwiftFineTunedModelv1).
 
 ---
