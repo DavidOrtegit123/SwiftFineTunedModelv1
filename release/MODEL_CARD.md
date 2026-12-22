@@ -23,9 +23,26 @@ A **494M-parameter (`0.5B`)** Swift code generation model trained via **compiler
 
 > **Benchmark overlap.** We used automated overlap checks during data preparation. They missed translated solutions and modified versions of HumanEval tasks. A later audit of the shared v3 supervised training data flagged direct matches to 38 of 158 HumanEval-Swift tasks, including six flagged only on uncertain evidence. Counting modified variants raises the total to 84. Other overlaps may remain. The full-set pass and compile rates are historical measurements. They cannot establish how much the models improved on unseen tasks. We also compared candidate checkpoints using public benchmark results. See the [appendix](#appendix-humaneval-swift-overlap-audit) for task numbers and definitions.
 
-**0.5B checkpoint.** The bf16 release passed 66 of 158 tasks (41.8%). We lack the per-task bf16 results needed to report filtered performance or a matched improvement over the base model.
+**0.5B checkpoint.** The bf16 release passed 66 of 158 tasks (41.8%) in the historical greedy run. In December 2026 we scored it again next to the base model with identical settings. On the 120 tasks without a direct match in its training data it scored 41.7% against 24.6%: **+17.1 points, 95% CI +10.0 to +24.6**. Two things may make that gain look larger than it is: the audit can miss overlap, and the release was chosen using public benchmark results. See [the matched comparison](#matched-comparison-with-the-base-model-december-2026).
 
-The tables below record historical measurements on the public **MacPaw SwiftEval-25** and **MultiPL-E `humaneval-swift`** benchmarks. They are not claims of independent held-out gains or of superiority over larger models.
+Apart from the matched comparison, the tables below record historical measurements on the public **MacPaw SwiftEval-25** and **MultiPL-E `humaneval-swift`** benchmarks. They are not claims of independent held-out gains or of superiority over larger models.
+
+---
+
+## Matched Comparison with the Base Model (December 2026)
+
+| HumanEval-Swift tasks | Base model | This model | Difference | 95% CI |
+|---|---:|---:|---:|---|
+| **120, no direct match in training** | 24.6% | **41.7%** | **+17.1** | +10.0 to +24.6 |
+| 74, also excluding modified variants | 29.1% | 48.0% | +18.9 | +9.5 to +29.1 |
+| All 158 | 25.6% | 43.0% | +17.4 | +10.8 to +24.1 |
+
+Both models answered every task twice (seeds 101 and 202, temperature 0.2, top-p 0.95, `bf16`) and were scored in the same Docker `swift:6.4` image with no network. Intervals come from a paired bootstrap over tasks. On all 158 tasks, 78.8% of the release's answers compiled, against 56.3% for the base model.
+
+- **The overlap lists are a lower bound.** Undetected overlap could still raise the release's score on the filtered tasks. The 120 tasks also include task 118, which appeared in the validation split.
+- **The release was selected on public benchmarks.** Its soup weight was chosen by comparing scores that included HumanEval-Swift, so the gain is probably somewhat optimistic.
+- **This comparison was not planned in advance.** It came out of a check of the release against a newer model.
+- **A smaller, cleaner training set did not match it.** A later 0.5B experiment with 835 rows scored 29.6% on the same 120 tasks, 12.1 points below this model (95% CI 4.6 to 20.0 points below).
 
 ---
 

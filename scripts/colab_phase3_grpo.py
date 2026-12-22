@@ -72,7 +72,7 @@ from scripts.bf16_optim import (
     want_fp32_weights,
 )
 from scripts.colab_phase1_data import assemble_unit_test_swift
-from scripts.colab_phase2_sft import load_base_model, render_chat, run_benchmark_eval
+from scripts.colab_phase2_sft import cuda_setup, load_base_model, render_chat, run_benchmark_eval
 from scripts.colab_round2_data import has_redeclaration
 from scripts.lora_utils import (
     apply_lora,
@@ -233,6 +233,53 @@ def refill_zero_variance_groups(groups: list[dict], *, max_retries: int, draw, r
     return stats
 
 
+class SpareGroups:
+    """Spare prompts generated in the same batch as a step's scheduled ones, so replacing a zero-variance group needs
+    no second generation pass. Spares are drawn right after the scheduled prompts and `put_back` returns the unused
+    ones, so the prompt order is the same as drawing replacements only when needed."""
+
+    def __init__(self, groups: list[dict], score):
+        self.groups, self.score, self.taken = list(groups), score, []
+
+    def draw(self, pool: str) -> dict:
+        i = next(i for i, g in enumerate(self.groups) if g["pool"] == pool)
+        self.taken.append(self.groups.pop(i))
+        return self.taken[-1]["prob"]
+
+    def rollout(self, slots: list[tuple[dict, str]]) -> list[dict]:
+        taken, self.taken = self.taken, []
+        if [(g["prob"], g["pool"]) for g in taken] != list(slots):
+            raise RuntimeError("spare groups do not match the requested prompts")
+        return self.score(taken)
+
+    def put_back(self, queues: dict[str, list]) -> None:
+        for g in reversed(self.groups):
+            queues[g["pool"]].append(g["prob"])
+        self.groups = []
+
+
+class FinishedRows:
+    """A generate() stopping criterion that never stops anything: it reports each row once, soon after its end token,
+    so its answer can be compiled while the longer rows are still generating. Checks every `every` tokens."""
+
+    def __init__(self, prompt_len: int, eos_token_id: int, on_done, every: int = 16):
+        self.prompt_len, self.eos, self.on_done, self.every = prompt_len, eos_token_id, on_done, every
+        self.calls, self.done = 0, set()
+
+    def __call__(self, input_ids, scores, **kwargs):
+        import torch
+
+        self.calls += 1
+        if self.calls % self.every == 0:
+            made = input_ids[:, self.prompt_len :]
+            for i in torch.nonzero((made == self.eos).any(dim=1)).flatten().tolist():
+                if i not in self.done:
+                    self.done.add(i)
+                    ids = made[i].tolist()
+                    self.on_done(i, ids[: ids.index(self.eos) + 1])
+        return torch.zeros(input_ids.shape[0], dtype=torch.bool, device=input_ids.device)
+
+
 def grpo_token_terms(new_lp, old_lp, ref_lp, adv: float, *, clip_low: float, clip_high: float, kl_beta: float):
     """Per-token GRPO loss (clipped policy gradient + kl_beta * KL to the reference) and, detached, the per-token KL
     estimates to the reference and to the rollout (old) policy. Ratios are clipped to [1 - clip_low, 1 + clip_high].
@@ -320,6 +367,35 @@ def ppo_update(policy, optimizer, params, *, seqs, p_lens, old_lps, ref_lps, adv
     return out
 
 
+def generation_chunk(n_params_b: float, vram_gb: float) -> int:
+    """Answers generated per batch in full fine-tuning (speed and memory only). A 0.5B model on a 40 GB GPU takes a
+    whole 5 x 8 step and its spare prompts at once, which costs little more time than one small batch."""
+    big = vram_gb >= 35
+    if n_params_b >= 2.5:
+        return 10 if big else 5
+    if n_params_b >= 1.2:
+        return 20 if big else 8
+    return 80 if big else 16
+
+
+def needs_grad_checkpointing(n_params_b: float, vram_gb: float) -> bool:
+    """Checkpointing trades speed for memory. The update runs one sequence at a time, so 0.5B on 40 GB can skip it."""
+    return vram_gb < 35 or n_params_b >= 1.2
+
+
+def evaluate_or_skip(*, skip: bool, tag: str, model_id: str, results_dir: Path, run_eval) -> dict:
+    """The public benchmark report, or with --skip-public-eval a report and summary that say none was produced."""
+    if not skip:
+        return run_eval()
+    results_dir.mkdir(parents=True, exist_ok=True)
+    (results_dir / f"{tag}_summary.md").write_text(
+        f"# {tag}\n\nPublic benchmark evaluation skipped (--skip-public-eval). "
+        "No SwiftEval or HumanEval-Swift scores were produced for this run.\n", encoding="utf-8")
+    print("Public evaluation skipped", flush=True)
+    return {"tag": tag, "model_id": model_id,
+            "evaluation": {"public_benchmarks": "skipped", "reason": "--skip-public-eval"}}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sft-ckpt", type=Path, required=True, help="Path to SFT checkpoint dir (or HF model ID).")
@@ -365,7 +441,7 @@ def main() -> None:
     ap.add_argument("--save-fp32-weights", choices=["auto", "always", "never"], default="auto",
                     help=f"Also save fp32 master weights as {FP32_WEIGHTS_FILE} in the checkpoint (for fp32 soups). "
                          "auto: with fp32_master_bf16; always: also bf16_kahan.")
-    ap.add_argument("--workers", type=int, default=min(8, max(2, os.cpu_count() or 4)))
+    ap.add_argument("--workers", type=int, default=min(12, max(2, os.cpu_count() or 4)))
     ap.add_argument("--context-ratio", type=float, default=0.40, help="Target fraction of context-given RL tasks per step when both pools exist.")
     ap.add_argument("--offload-ref", choices=["auto", "always", "never"], default="auto", help="Keep frozen ref_model on CPU except during ref logprob forward pass (saves 3-6 GB VRAM for 1.5B/3B).")
     ap.add_argument("--backup-dir", type=Path, default=None, help="Optional Google Drive directory to mirror checkpoint and results.")
@@ -374,6 +450,8 @@ def main() -> None:
     ap.add_argument("--save-every", type=int, default=10, help="Save resumable state every N steps and at the last step (0 disables).")
     ap.add_argument("--resume", choices=["auto", "never", "require"], default="auto",
                     help="auto: resume from a matching saved state if present; never: start over; require: fail without one.")
+    ap.add_argument("--skip-public-eval", action="store_true",
+                    help="Skip all public benchmark calls; keep and back up the checkpoint and training logs.")
     args = ap.parse_args()
     if args.max_zero_var_retries < 0:
         raise SystemExit("--max-zero-var-retries must be >= 0")
@@ -382,7 +460,7 @@ def main() -> None:
     import torch
     from transformers import AutoTokenizer
 
-    assert torch.cuda.is_available(), "CUDA GPU required!"
+    device, bf16_ok, vram_gb = cuda_setup()
     swiftly_bin = Path.home() / ".local/share/swiftly/bin"
     if (swiftly_bin / "swift").exists() and str(swiftly_bin) not in os.environ.get("PATH", ""):
         os.environ["PATH"] = f"{swiftly_bin}:{os.environ['PATH']}"
@@ -392,8 +470,6 @@ def main() -> None:
     torch.cuda.manual_seed_all(args.seed)
     rng = random.Random(args.seed)
 
-    device = torch.device("cuda")
-    bf16_ok = torch.cuda.get_device_capability(0)[0] >= 8 and torch.cuda.is_bf16_supported()
     dtype = torch.bfloat16 if bf16_ok else torch.float16
 
     rl_problems = [json.loads(l) for l in open(args.rl_data, encoding="utf-8") if l.strip()]
@@ -423,8 +499,6 @@ def main() -> None:
         if pool_name == "algo":
             return _next_from(algo_pool, algo_q)
         return _next_from(rl_problems, all_q)
-
-    vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
 
     tokenizer = AutoTokenizer.from_pretrained(str(args.sft_ckpt), trust_remote_code=True)
     tokenizer.padding_side = "left"
@@ -465,12 +539,7 @@ def main() -> None:
         offload_ref = (args.offload_ref == "always") or (
             args.offload_ref == "auto" and (vram_gb < 35 or n_params_b >= 1.2)
         )
-        if n_params_b >= 2.5:
-            gen_chunk = 10 if vram_gb >= 35 else 5
-        elif n_params_b >= 1.2:
-            gen_chunk = 20 if vram_gb >= 35 else 8
-        else:
-            gen_chunk = 32 if vram_gb >= 35 else 16
+        gen_chunk = generation_chunk(n_params_b, vram_gb)
 
         ref_model = load_base_model(str(args.sft_ckpt), dtype)  # frozen reference stays bf16 in every precision
         if not offload_ref:
@@ -558,10 +627,16 @@ def main() -> None:
             msg += f"; {mmsg}"
         print(f"  [state] {msg}", flush=True)
 
-    with LocalCompilePool(workers=args.workers) as pool:
+    # Most answers compile in 1-4 s, a few valid ones in about 25 s. Past 30 s (60 s until Round 5) it counts as an error.
+    with LocalCompilePool(workers=args.workers, compile_timeout_s=30) as pool, \
+            ThreadPoolExecutor(max_workers=args.workers) as scorer:
 
-        def _rollout_groups(slots: list[tuple[dict, str]]) -> list[dict]:
-            """Generate `group_size` completions per (problem, pool) slot and score them in the Swift sandbox."""
+        def _submit(prob: dict, comp_ids: list[int]):
+            text = tokenizer.decode(comp_ids, skip_special_tokens=True)
+            return scorer.submit(score_rollout, pool, prob, text, compile_reward=args.compile_reward)
+
+        def _generate_groups(slots: list[tuple[dict, str]]) -> list[dict]:
+            """Generate `group_size` completions per (problem, pool) slot, starting to score each one as it ends."""
             nonlocal gen_chunk
             probs = [p for p, _ in slots]
             rendered_prompts = [
@@ -574,18 +649,23 @@ def main() -> None:
                 for p in probs
             ]
             expanded_prompts = [rp for rp in rendered_prompts for _ in range(args.group_size)]
-            expanded_probs = [p for p in probs for _ in range(args.group_size)]
 
             # Generate in VRAM-safe chunks with automatic OOM halving
             prompt_ids: list[list[int]] = []
             comp_ids: list[list[int]] = []
-            texts: list[str] = []
+            futures: list = []
+            expanded_probs = [p for p in probs for _ in range(args.group_size)]
             gs = 0
             while gs < len(expanded_prompts):
                 sub_p = expanded_prompts[gs : gs + gen_chunk]
                 try:
                     enc = tokenizer(sub_p, return_tensors="pt", padding=True).to(device)
                     in_len = enc["input_ids"].shape[1]
+                    early: dict[int, object] = {}
+
+                    def _on_done(i: int, ids: list[int], base=gs, early=early) -> None:
+                        early[i] = _submit(expanded_probs[base + i], ids)
+
                     with torch.no_grad(), amp():
                         out_ids = policy.generate(
                             **enc,
@@ -595,6 +675,7 @@ def main() -> None:
                             top_p=0.95,
                             pad_token_id=tokenizer.pad_token_id,
                             eos_token_id=tokenizer.eos_token_id,
+                            stopping_criteria=[FinishedRows(in_len, tokenizer.eos_token_id, _on_done)],
                         )
                 except torch.cuda.OutOfMemoryError:
                     torch.cuda.empty_cache()
@@ -620,24 +701,26 @@ def main() -> None:
                         c_ids = [tokenizer.eos_token_id]
                     prompt_ids.append(p_ids)
                     comp_ids.append(c_ids)
-                    texts.append(tokenizer.decode(c_ids, skip_special_tokens=True))
+                    futures.append(early[i] if i in early else _submit(expanded_probs[gs + i], c_ids))
                 gs += len(sub_p)
 
-            # Parallel Swift 6.4 compiler + unit-test reward scoring
-            with ThreadPoolExecutor(max_workers=args.workers) as ex:
-                scored = list(
-                    ex.map(
-                        lambda pair: score_rollout(pool, pair[0], pair[1], compile_reward=args.compile_reward),
-                        zip(expanded_probs, texts),
-                    )
-                )
             G = args.group_size
             return [
                 {"prob": prob, "pool": pool_name, "prompt_ids": prompt_ids[j * G : (j + 1) * G],
-                 "comp_ids": comp_ids[j * G : (j + 1) * G], "rewards": [s[0] for s in scored[j * G : (j + 1) * G]],
-                 "statuses": [s[1] for s in scored[j * G : (j + 1) * G]]}
+                 "comp_ids": comp_ids[j * G : (j + 1) * G], "futures": futures[j * G : (j + 1) * G]}
                 for j, (prob, pool_name) in enumerate(slots)
             ]
+
+        def _score_groups(groups: list[dict]) -> list[dict]:
+            """Wait for the Swift compiler and unit tests, then add rewards and statuses."""
+            out = []
+            for g in groups:
+                scored = [f.result() for f in g.pop("futures")]
+                out.append({**g, "rewards": [s[0] for s in scored], "statuses": [s[1] for s in scored]})
+            return out
+
+        def _rollout_groups(slots: list[tuple[dict, str]]) -> list[dict]:
+            return _score_groups(_generate_groups(slots))
 
         for step in range(start_step + 1, args.steps + 1):
             if stratified:
@@ -655,7 +738,13 @@ def main() -> None:
             if hasattr(policy.config, "use_cache"):
                 policy.config.use_cache = True
             tokenizer.padding_side = "left"
-            groups = _rollout_groups(slots)
+            spares = None
+            if args.max_zero_var_retries == 1 and gen_chunk >= 2 * len(slots) * args.group_size:
+                made = _generate_groups(slots + [(_draw(pool_name), pool_name) for _, pool_name in slots])
+                spares = SpareGroups(made[len(slots):], _score_groups)
+                groups = _score_groups(made[: len(slots)])
+            else:
+                groups = _rollout_groups(slots)
 
             # Step metrics describe the scheduled prompts (before any zero-variance replacement), as in v3.
             statuses = [st for g in groups for st in g["statuses"]]
@@ -670,8 +759,11 @@ def main() -> None:
             alg_pass = sum(1 for st, cf in zip(statuses, ctx_flags) if (not cf) and st == "pass") / max(1, n_alg_r)
 
             # 2. DAPO dynamic sampling: replace zero-variance groups with fresh prompts from the same pool
-            refill = refill_zero_variance_groups(groups, max_retries=args.max_zero_var_retries, draw=_draw,
-                                                 rollout=_rollout_groups)
+            refill = refill_zero_variance_groups(groups, max_retries=args.max_zero_var_retries,
+                                                 draw=spares.draw if spares else _draw,
+                                                 rollout=spares.rollout if spares else _rollout_groups)
+            if spares:
+                spares.put_back({"ctx": ctx_q, "algo": algo_q, "all": all_q})
 
             # 3. Compute group-relative advantages
             rewards = [r for g in groups for r in g["rewards"]]
@@ -727,7 +819,8 @@ def main() -> None:
             policy.train()
             if hasattr(policy.config, "use_cache"):
                 policy.config.use_cache = False
-            enable_grad_checkpointing(policy)
+            if needs_grad_checkpointing(n_params_b, vram_gb):
+                enable_grad_checkpointing(policy)
 
             upd = ppo_update(
                 policy, optimizer, opt_params,
@@ -787,24 +880,30 @@ def main() -> None:
     del optimizer, scheduler
     gc.collect()
     torch.cuda.empty_cache()
-    if precision != "bf16_pure":
+    if precision != "bf16_pure" and not args.skip_public_eval:
         # Evaluate exactly the saved bf16 checkpoint, not the fp32 (or Kahan) training weights.
         del policy, opt_params
         gc.collect()
         torch.cuda.empty_cache()
         policy = load_base_model(str(args.out_ckpt), dtype).to(device)
 
-    print(f"\nEvaluating GRPO checkpoint {args.out_ckpt} on SwiftEval-25 & HumanEval-Swift...", flush=True)
-    rep = run_benchmark_eval(
-        policy,
-        tokenizer,
-        tag=args.tag,
-        model_id=f"{args.sft_ckpt}::GRPO({args.steps}steps)",
-        thinking=args.thinking,
-        runs_dir=Path("/content/grpo_runs"),
-        results_dir=args.results_dir,
-        workers=args.workers,
-    )
+    model_id = f"{args.sft_ckpt}::GRPO({args.steps}steps)"
+
+    def _run_eval() -> dict:
+        print(f"\nEvaluating GRPO checkpoint {args.out_ckpt} on SwiftEval-25 & HumanEval-Swift...", flush=True)
+        return run_benchmark_eval(
+            policy,
+            tokenizer,
+            tag=args.tag,
+            model_id=model_id,
+            thinking=args.thinking,
+            runs_dir=Path("/content/grpo_runs"),
+            results_dir=args.results_dir,
+            workers=args.workers,
+        )
+
+    rep = evaluate_or_skip(skip=args.skip_public_eval, tag=args.tag, model_id=model_id,
+                           results_dir=args.results_dir, run_eval=_run_eval)
     rep["grpo_logs"] = logs
     rep["grpo_elapsed_min"] = round((time.time() - t0) / 60, 2)
     rep["precision"] = precision

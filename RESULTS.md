@@ -2,7 +2,7 @@
 
 This page collects every measured result from the project, how each was obtained and what it can and cannot show. The [README](README.md) has the short version.
 
-**Read this first.** The v3 training data overlaps HumanEval-Swift. A post-release audit found direct matches to 38 of the 158 tasks, and 84 when modified variants are counted (see the [README appendix](README.md#appendix-humaneval-swift-overlap-audit)). The v3 data trained every 0.5B v3, 1.5B and 3B checkpoint below. Their HumanEval-Swift numbers are therefore historical measurements, not evidence of skill on unseen tasks. SwiftEval-25 has not been audited to the same standard. Soup weights were also chosen by comparing public benchmark results, which inflates the winning row. Round 4 at the end is the only part measured on private, held-out tasks.
+**Read this first.** The v3 training data overlaps HumanEval-Swift. A post-release audit found direct matches to 38 of the 158 tasks, and 84 when modified variants are counted (see the [README appendix](README.md#appendix-humaneval-swift-overlap-audit)). The v3 data trained every 0.5B v3, 1.5B and 3B checkpoint below. Their full-set HumanEval-Swift numbers are therefore historical measurements, not evidence of skill on unseen tasks. For the 0.5B release, Round 5 adds a matched comparison that leaves out the known overlap. SwiftEval-25 has not been audited to the same standard. Soup weights were also chosen by comparing public benchmark results, which inflates the winning row. Rounds 4 and 5 at the end are the only parts measured on private tasks.
 
 ## Setup
 
@@ -10,9 +10,9 @@ This page collects every measured result from the project, how each was obtained
 |---|---|
 | Benchmarks | MacPaw SwiftEval-25 (25 Linux-runnable problems, 5 samples each, temperature 0.2, top-p 0.95). MultiPL-E `humaneval-swift` (158 problems, 1 greedy sample). |
 | Toolchain | Swift 6.4.3 (the MLX rows used 6.4.2), `-swift-version 5 -Onone` |
-| Sandbox | Two backends in [`eval/sandbox.py`](eval/sandbox.py). As far as the scripts and score files show, Rounds 1–3 benchmark completions, GRPO rewards and scores ran on Google Colab with the Linux-local runner, which applies process limits but no network isolation or read-only root. The MLX rows, the DeepSeek task verification and all of Round 4 used disposable Docker `swift:6.4` containers with no network and a read-only root; Round 4 pinned the image by digest. |
-| Scoring | [`eval/score.py`](eval/score.py): pass@1, pass@5, compile rate and an error taxonomy. JSON score files in [`results/`](results/) cover the 1.5B and 3B runs, the 3B–7B references and the MLX rows. The 0.5B ladder and the 1.5B/1.7B references come from historical summaries; there is no per-task file for the bf16 0.5B release. |
-| Compute | Google Colab L4 for training and generation, about 27 compute units across Rounds 1–3 |
+| Sandbox | Two backends in [`eval/sandbox.py`](eval/sandbox.py). As far as the scripts and score files show, Rounds 1–3 benchmark completions, GRPO rewards and scores ran on Google Colab with the Linux-local runner, which applies process limits but no network isolation or read-only root. The MLX rows, the DeepSeek task verification and all scoring in Rounds 4 and 5 used disposable Docker `swift:6.4` containers with no network and a read-only root; Rounds 4 and 5 pinned the image by digest. Round 5 GRPO rewards ran on the Colab machine with the Linux-local runner. |
+| Scoring | [`eval/score.py`](eval/score.py): pass@1, pass@5, compile rate and an error taxonomy. JSON score files in [`results/`](results/) cover the 1.5B and 3B runs, the 3B–7B references and the MLX rows. The 0.5B ladder and the 1.5B/1.7B references come from historical summaries; there is no per-task file for the historical bf16 0.5B release run. Round 5 scored the release again with per-task results, which are kept locally. |
+| Compute | Google Colab L4 for training and generation, about 27 compute units across Rounds 1–3. Round 5 trained on an A100, about 38 units estimated from run time. |
 
 ## Recipe
 
@@ -121,15 +121,54 @@ Round 4 asked whether a smaller, cleaner SFT set could match the release when me
 **Conclusions.**
 - A small, clean SFT set doubles the stock score on the private tier.
 - That gain mostly did not transfer. On public tasks, the upper end of the confidence interval (+8.2) is below the lower end on the tier (+10.5). Shared authorship is one plausible reason: DeepSeek wrote the tier tasks, and all trained models saw DeepSeek-written data. Difficulty, task mix and prompt format also differ, so the cause is not isolated. Compilation did transfer.
-- The tier cannot separate the release from the 187-row model.
-- No affordable next step could plausibly gain the roughly 10 points the tier can detect. Model work stopped there, and the release is unchanged.
+- The tier cannot separate the release from the 187-row model. HumanEval-Swift later did (see Round 5).
+- No affordable next step could plausibly gain the roughly 10 points the tier can detect. Round 4 stopped there, and the release is unchanged.
 
 **Integrity.** After the ladder was measured, all 200 frozen families were screened against the full v3 corpus. Nine development and 13 sealed families were flagged, all on prompt wording only. Reading the nine development flags found 8 false positives, 1 generic exercise and no substantive match; the sealed flags were counted, not read. Excluding the nine changes no conclusion: 187-row SFT vs stock is +18.7 (CI +8.2 to +29.1) on the remaining 91 tasks. The tasks stay private to protect the sealed half. The frozen manifest's SHA-256 is `a942039e7ee5b0936e323bddaeaa0aa2f5351468f3dd27dbaab3be8545539f15`.
 
 Code: [`data_gen/round4_tier_spec.py`](data_gen/round4_tier_spec.py), [`data_gen/round4_tier_synth.py`](data_gen/round4_tier_synth.py), [`data_gen/round4_tier_split.py`](data_gen/round4_tier_split.py), [`eval/round4_tier_eval.py`](eval/round4_tier_eval.py), [`data_gen/round4_tier_v3_screen.py`](data_gen/round4_tier_v3_screen.py) and [`scripts/round4_public_transfer.py`](scripts/round4_public_transfer.py).
 
+## Round 5: a clean retraining that did not replace the release
+
+Round 5 asked whether a corrected trainer, cleaner data and longer compiler-reward RL could beat the 187-row model. The earlier trainer kept its weights in bf16, which rounded away many small updates. The corrected one keeps fp32 master weights.
+
+**Recipe.** Full SFT of `Qwen2.5-Coder-0.5B-Instruct` on 835 compiler-verified rows (740 DeepSeek, 95 Exercism), 3 epochs at 2e-5. Then 180 GRPO steps on the matching problems at 3e-6, with 5 prompts × 8 samples per step. A first GRPO run at 1e-5 triggered its compile-rate stop rule at step 45 and was never scored. The final checkpoint was scored once.
+
+**Goals, fixed before training.** The lower end of the 95% interval had to be above zero in both tests, and no private task type could drop by more than 10 points.
+
+| Test | Round 5 | Reference | Δ pass@1 | 95% CI | Result |
+|---|---:|---:|---:|---|---|
+| `dev_cal`, vs 187-row SFT | 50.5% | 39.5% | +11.0 | +1.5 to +20.5 | Met |
+| HumanEval-Swift, vs stock | 29.7% | 25.6% | +4.1 | −3.2 to +11.4 | Missed |
+
+On `dev_cal`, Round 5 scored 9.0 points above the release (CI −2.0 to +19.5), which is within noise.
+
+**Release check.** We then scored the release on HumanEval-Swift with the same settings. The main comparison, fixed before the result, was Round 5 against the release on the 120 tasks without a direct match in the v3 training data. The comparisons with stock and the 187-row model were added afterwards.
+
+| HumanEval-Swift tasks | Stock | 187-row SFT | Round 5 | Release |
+|---|---:|---:|---:|---:|
+| **120, no direct match** | 24.6% | 27.1% | 29.6% | **41.7%** |
+| 74, also excluding modified variants | 29.1% | 33.1% | 35.8% | **48.0%** |
+| All 158 | 25.6% | 27.8% | 29.7% | **43.0%** |
+| All 158, compile rate | 56.3% | 68.4% | 78.8% | 78.8% |
+
+| Comparison on the 120 tasks | Δ pass@1 | 95% CI |
+|---|---:|---|
+| Round 5 vs release *(fixed in advance)* | −12.1 | −20.0 to −4.6 |
+| Release vs stock | +17.1 | +10.0 to +24.6 |
+| Release vs 187-row SFT | +14.6 | +7.5 to +21.7 |
+
+**Conclusions.**
+- The release beats stock on public tasks even without the known overlap. Undetected overlap, and a soup weight chosen on public benchmarks, may still flatter it.
+- Round 5 does not replace the release. It compiles as often but solves fewer problems.
+- A gain on the private tier did not predict the public ranking. DeepSeek wrote the tier and most Round 5 training rows, so the tier may reward a familiar style. A text-overlap check found no copied tasks, but it cannot detect shared style.
+- The size and variety of the SFT data (5,367 rows against 835) is a likely reason for the gap. This was not tested.
+- The SFT model was not scored on its own, so the effect of GRPO is unknown.
+
+SwiftEval-25 was too small to separate the models: 8.0% for stock and Round 5, 10.0% for the release, with two samples per problem.
+
 ## Limits
 
-- Every historical number comes from a single run: one greedy sample per HumanEval-Swift task and five samples per SwiftEval-25 task. Only the Round 4 results have confidence intervals.
+- Every historical number comes from a single run: one greedy sample per HumanEval-Swift task and five samples per SwiftEval-25 task. Only the Round 4 and Round 5 results have confidence intervals.
 - SwiftEval-25 has only 25 problems, so each problem is worth 4 points of pass@5, and up to 4 points of pass@1.
 - Pretraining data for the base models cannot be screened, so their exposure to these benchmarks is unknown.

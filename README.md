@@ -10,7 +10,7 @@ Building a **sub-1B Qwen model specialized for Swift code generation** via compi
 
 > **Benchmark overlap.** We used automated overlap checks during data preparation. They missed translated solutions and modified versions of HumanEval tasks. A later audit of the shared v3 supervised training data flagged direct matches to 38 of 158 HumanEval-Swift tasks, including six flagged only on uncertain evidence. Counting modified variants raises the total to 84. Other overlaps may remain. The full-set pass and compile rates are historical measurements. They cannot establish how much the models improved on unseen tasks. We also compared candidate checkpoints using public benchmark results. See the [appendix](#appendix-humaneval-swift-overlap-audit) for task numbers and definitions.
 
-**0.5B checkpoint.** The bf16 release passed 66 of 158 tasks (41.8%). We lack the per-task bf16 results needed to report filtered performance or a matched improvement over the base model.
+**0.5B checkpoint.** The bf16 release passed 66 of 158 tasks (41.8%) in the historical greedy run. In December 2026 we scored it again next to the base model with identical settings. On the 120 tasks without a direct match in its training data it scored 41.7% against 24.6%: **+17.1 points, 95% CI +10.0 to +24.6**. Two things may make that gain look larger than it is: the audit can miss overlap, and the release was chosen using public benchmark results. See [the matched comparison](#matched-comparison-with-the-base-model-december-2026).
 
 The table records historical full-set measurements, including compile rates. Parenthesized differences are full-set differences from the base row, not estimates of improvement on unseen tasks. SwiftEval-25 overlap has not been audited to the same standard. The "Thinking" column describes the prompting protocol only. These runs were scored on Google Colab with the Linux-local runner in `eval/sandbox.py`, not the Docker sandbox; see [RESULTS](RESULTS.md#setup).
 
@@ -44,11 +44,41 @@ Round 4 built a private, calibrated measurement tier rather than a new release. 
 | Published `SwiftCoder-0.5B-RLVR` | 41.5% | 80.5% |
 
 - **The SFT gain is clear.** The 187-row SFT gained +20.5 points over stock (95% CI +10.5 to +30.5).
-- **The release comparison is unresolved.** The release's +2.0 points over the 187-row model has a 95% CI of −8.0 to +12.0. The tier can neither separate the two models nor show that they are equivalent.
+- **The release comparison is unresolved.** The release's +2.0 points over the 187-row model has a 95% CI of −8.0 to +12.0. The tier can neither separate the two models nor show that they are equivalent. Public tasks later did separate them (see Round 5).
 - **Authorship caveat.** The tier tasks were written by DeepSeek. All trained models saw DeepSeek-authored data, and stock did not.
 - **No clear transfer.** On public HumanEval-Swift, under the same decoding, the 187-row model scored 27.8% against stock's 25.6%: +2.2 points, 95% CI −3.8 to +8.2. Compilation rose from 56.3% to 68.4%. One plausible reason is shared authorship: DeepSeek wrote the tier tasks and the training rows. Difficulty, task mix and prompt format also differ, so the cause is not isolated.
 
 The released checkpoint is unchanged. Details are in [`RESULTS.md`](RESULTS.md#round-4-a-private-calibrated-measurement-tier).
+
+## Matched comparison with the base model (December 2026)
+
+| HumanEval-Swift tasks | Base model | This release | Difference | 95% CI |
+|---|---:|---:|---:|---|
+| **120, no direct match in training** | 24.6% | **41.7%** | **+17.1** | +10.0 to +24.6 |
+| 74, also excluding modified variants | 29.1% | 48.0% | +18.9 | +9.5 to +29.1 |
+| All 158 | 25.6% | 43.0% | +17.4 | +10.8 to +24.1 |
+
+Both models answered every task twice (seeds 101 and 202, temperature 0.2, top-p 0.95, `bf16`) and were scored in the same Docker `swift:6.4` image with no network. Intervals come from a paired bootstrap over tasks. On all 158 tasks, 78.8% of the release's answers compiled, against 56.3% for the base model.
+
+- **The overlap lists are a lower bound.** Undetected overlap could still raise the release's score on the filtered tasks. The 120 tasks also include task 118, which appeared in the validation split.
+- **The release was selected on public benchmarks.** Its soup weight was chosen by comparing scores that included HumanEval-Swift, so the gain is probably somewhat optimistic.
+- **This comparison was not planned in advance.** It came out of a check of the release against a newer model.
+
+## Round 5 research note (December 2026)
+
+Round 5 retrained the 0.5B base model on 835 compiler-verified rows (740 from DeepSeek, 95 from Exercism) with a corrected trainer, followed by 180 steps of compiler-reward GRPO. The goals were set before training: beat the 187-row model on the private tier and beat the base model on HumanEval-Swift.
+
+| Comparison | Round 5 | Reference | Difference | 95% CI |
+|---|---:|---:|---:|---|
+| Private tier, vs 187-row model *(goal 1, met)* | 50.5% | 39.5% | +11.0 | +1.5 to +20.5 |
+| HumanEval-Swift, vs base model *(goal 2, missed)* | 29.7% | 25.6% | +4.1 | −3.2 to +11.4 |
+| HumanEval-Swift, 120 tasks, vs the release | 29.6% | 41.7% | −12.1 | −20.0 to −4.6 |
+
+- **The release stays.** On public tasks the Round 5 model compiles as often as the release (78.8%) but solves fewer problems.
+- **The private gain is narrow.** DeepSeek wrote both the private tasks and most of the training rows, so part of the gain may be shared style.
+- **Data size and variety are the likely reason for the gap.** The release saw 5,367 varied SFT rows and Round 5 saw 835. We have not tested this.
+
+Details are in [`RESULTS.md`](RESULTS.md#round-5-a-clean-retraining-that-did-not-replace-the-release).
 
 ## Roadmap
 
