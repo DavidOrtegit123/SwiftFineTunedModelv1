@@ -1,0 +1,46 @@
+{
+ "schema_version": "round5.recipe.v1",
+ "question": "Does the fixed-precision recipe beat the 187-row Round 4 control once the RL learning rate matches the corrected trainer?",
+ "change": "RL-only rerun from the SFT model of the stopped Round 5 run (configs/round5_recipe.json). RL learning rate 3e-6 instead of 1e-5, because the corrected trainer applies the whole update and moved the weights 2.8 times as far at 1e-5. RL steps 180 instead of 200, set before the start to fit the 24.34 approved Colab units left. Everything else is unchanged and nothing has been scored on any test.",
+ "comparison": {"private": "Round 4 187-row control", "public": "stock model"},
+ "cost": "24.34 units left of 40 approved (Colab showed 265.22 before the start). At 9.59 units per hour that is 152 minutes including setup, so the launch cell passes a cap below that. The run stops from RL step 20 if its projected time passes the cap.",
+ "base_model": "Qwen/Qwen2.5-Coder-0.5B-Instruct",
+ "base_revision": "ea3f2471cf1b1f0db85067f1ef93848e38e88c25",
+ "dataset": {
+  "files": {
+   "sft_train.jsonl": "497650996954b181a37cdcbfef636de184c4d29c3bc0a028487624133877ff6e",
+   "sft_val.jsonl": "ee8eff8bc91f630c86d0fcd929973895633eb4bd144459aec0ffc4c8ae1a394b",
+   "rl_problems.jsonl": "0ad5acf7b4dede74e085ee5c53da15e52cf49a8718b2a755f811d59a42255a0f"
+  },
+  "rows": 835,
+  "sources": {"deepseek": 740, "exercism": 95}
+ },
+ "swift_version": "6.4.3",
+ "sft": {
+  "tag": "r5-sft", "epochs": 3, "lr": "2e-5", "micro-batch": 1, "grad-accum": 32, "max-seq-len": 2048,
+  "loss-weighting": "token", "context-loss-weight": 1, "save-every-steps": 0
+ },
+ "grpo": {
+  "tag": "r5-grpo", "steps": 180, "prompts-per-step": 5, "group-size": 8, "context-ratio": 0.4, "lr": "3e-6",
+  "warmup-steps": 3, "kl-beta": 0.02, "max-kl": 0.15, "kl-guard-mode": "old_policy", "clip-eps": 0.2,
+  "ppo-epochs": 2, "loss-agg": "sequence", "advantage-norm": "std", "logprob-temp": "unit",
+  "max-zero-var-retries": 1, "compile-reward": 0.15, "max-new-tokens": 768, "temp": 0.8, "save-every": 50
+ },
+ "shared": {"precision": "fp32_master_bf16", "seed": 42, "thinking": "off", "resume": "auto"},
+ "cap_minutes": 360,
+ "stop_rules": {
+  "max_reference_kl": 1.0, "high_kl_logs_in_a_row": 2, "compile_window_logs": 5, "min_compile_ratio": 0.6,
+  "time_projection_from_step": 20
+ },
+ "evaluation": {
+  "candidate": "r5-grpo",
+  "rule": "One final checkpoint, evaluated once. No checkpoint, soup weight or setting is chosen on any test.",
+  "private_mark": "dev_cal pass@1 versus control: paired 95% lower bound above 0 and no task form down more than 10 points",
+  "public_mark": "HumanEval-Swift pass@1 versus stock: paired 95% lower bound above 0",
+  "verdicts": {
+   "both": "move_to_1.5b", "private only": "private_gain_only", "private mark missed": "stop_0.5b"
+  },
+  "descriptive_only": ["r5-sft on dev_cal", "SwiftEval-25", "r5-grpo versus the published release on dev_cal"],
+  "sealed_cal": "locked; not part of this run"
+ }
+}
