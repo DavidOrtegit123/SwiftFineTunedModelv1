@@ -1,5 +1,7 @@
 ---
-license: apache-2.0
+license: other
+license_name: mixed-sources-see-model-card
+license_link: https://huggingface.co/DavidOrtegit123/SwiftCoder-0.5B-RLVR#data-sources-and-licenses
 base_model: Qwen/Qwen2.5-Coder-0.5B-Instruct
 language:
 - en
@@ -117,7 +119,7 @@ Rows are SFT training rows, including repeated rows used as weights. Licenses ar
 
 - **Some of this data was written by OpenAI models.** Magicoder-OSS states that it was generated with GPT-3.5, and the dataset behind Magicoder-Evol with GPT-4. The OpenCoder real-user subset draws on shared GPT conversations. OpenAI's terms may apply to that data.
 - **Upstream licenses can differ.** For example, Infinity-Instruct itself is listed as CC BY-SA 4.0.
-- **Before commercial use,** review these sources yourself. The Apache 2.0 label on this repository follows the base model and does not relicense the training data.
+- **Before commercial use,** review these sources yourself. The license label on this repository is `other` because no single license covers everything: the base model is Apache 2.0, and the training data mixes the licenses above. Until December 21, 2026 the label was Apache 2.0. The weights have not changed.
 
 ### 2. Full `bf16` SFT v3
 - Full-parameter `bf16` fine-tuning on `Qwen/Qwen2.5-Coder-0.5B-Instruct` with assistant-only loss masking, `lr=2e-5` cosine schedule, effective batch size `32`, 3 epochs (best checkpoint selected by validation loss `0.4538` at epoch 2).
