@@ -1,0 +1,184 @@
+{
+ "name": "round6-overlap-v2",
+ "status": "closed on 2026-12-22. Version two passed all five marks. Usable for a build only after the pre-build review of the finished code and results. Offline, $0.",
+ "question": "Can one public-benchmark check catch reworded benchmark tasks and stop rejecting rows for stock wording, and how many unique rows does the source file then give?",
+ "applies_to": "Round 6 rows from nvidia/OpenCodeInstruct only. data_gen/dedup.py, detector v2 and the closed Round 4 and 5 builds do not change.",
+ "comparison": "the check used in the step 2 pilot (HeldOutDedup with MBPP, then detector v2, both on the full prompt)",
+ "evidence_so_far": {
+  "false_matches": "Of 5,096 prepared rows, 3,419 were rejected. In a read of 40 rejections about three in four were wrong. Five stock openings, such as 'your task is to write a function that', cause nearly all of the 1,099 six-word-run hits, and detector v2 fires mostly on five-word runs of the same openings.",
+  "misses": "At least 8 benchmark tasks got past the check in 200 drawn tasks. Found by the lead: r6_87ee496e, r6_c0c7c5e8, r6_930382ab, r6_1bfbbb07. Found by the reviewer: r6_c7bed939 (maximum of two), r6_03e37699 (sort an array), r6_66d7f301 (insertion point), r6_557a35a8 (GCD).",
+  "similarity_measured": "Rare-word cosine with function names masked. The four misses score 0.65, 0.48, 0.46 and 0.38 against their benchmark task. 236 is_palindrome rows score 0.20 to 0.6 against HumanEval_48 (median 0.43), so wording alone cannot be the only layer. Of 600 other rows, 36% score 0.35 or more against some benchmark task and 22% score 0.40 or more.",
+  "correction_2026-12-22": "The estimate that about three in four rejections were wrong was too high. On the 300 fresh judging rows the pilot's check rejected 203, of which 93 (46%) were unrelated tasks, 65 the same task and 45 close variants."
+ },
+ "design": {
+  "1_old_checks_kept": "HeldOutDedup(mbpp_path=MBPP_SWIFT_PATH) and detector v2, thresholds unchanged. Hashes, names, whole descriptions and test values see the raw prompt. Word-overlap tests see the prompt with stock openings removed. The opening pattern is frozen with a hash. Names of helper functions inside an answer still count, as in Rounds 4 and 5.",
+  "2_same_behavior": "New, and now before the teacher is paid. The source gives every row a Python answer that passes the row's own tests. Run that answer on the tests of all 554 HumanEval and MBPP tasks, read from the Swift test files as plain values. Arguments are tried in every order and with extra ones dropped, packed into one list or unpacked from one. Results match in a loose form: letter case, list or tuple, rounding to 1%, and 'nothing' written as nil, empty or -1. Reject the row if it gets every assertion of a task right. If a task's expected results have two or fewer distinct values, also require the similarity floor in layer 3.",
+  "2_fail_closed": "Each task ends as match, wrong, or unresolved. Unresolved means no wrong result was seen but at least one assertion timed out. Unresolved rows are rejected, and so is any row whose answer could not be loaded or whose run did not finish.",
+  "2_sandbox": "The dataset's Python never runs on the Mac. It runs in the pinned swift:6.4 image, no network, read-only, through eval/sandbox.py, using the Python 3.11 library that ships in that image.",
+  "3_similar_wording": "New. Cosine of rare-word weights between the description (openings, examples, constraints and the return instruction removed) and each HumanEval, MBPP and SwiftEval description. Function names count as words. Weights come from this source file, one row per function name, plus the benchmarks. A word missing from both gets the largest weight. The table is frozen with a hash.",
+  "3_threshold_rule": "From 0.35, 0.40, 0.45, 0.50, 0.55, 0.60: the lowest one that rejects at most 5% of the rows labelled 'different' in the tuning set that layers 1 and 2 keep. The floor for layer 2 is chosen on the same set from 0.10, 0.15, 0.20: the highest one that loses no row labelled 'same'.",
+  "near_duplicates": "Same CorpusDedupIndex and thresholds, with stock openings removed from both sides.",
+  "superseded": "1_old_checks_kept was replaced by second_version.design_change after the first judging."
+ },
+ "not_covered": [
+  "SwiftEval's 28 tasks are covered by layers 1 and 3 only.",
+  "A variant whose results differ on the benchmark's own tests and whose wording also differs, for example a changed boundary. Counted under 'variant' and reported.",
+  "A task that returns the same items in another order."
+ ],
+ "pass_marks_fixed_before_building": {
+  "a_known_misses": "all 8 rejected. Regression test only, because the design was shaped by them.",
+  "b_layer_2_reads_every_task": "for each of the 554 benchmark tasks, a lookup-table answer built from its own tests, renamed and with arguments reversed, is matched by layer 2 alone, with the similarity floor switched off: 554 of 554",
+  "c_misses": "judging set: at least 90% of rows labelled 'same' rejected",
+  "d_wrong_rejections": "judging set: at most 20% of rows labelled 'different' rejected, all layers together. The current check is scored on the same rows for comparison.",
+  "e_fail_closed": "tests with a syntax error, an endless loop, a memory blow-up and a slow correct answer: every one ends as rejected or matched, none as clean",
+  "if_any_fails": "do not use the check for a build. Report which one failed and why."
+ },
+ "reported_not_gating": [
+  "wrong rejections and misses for each layer",
+  "share of 'variant' rows rejected",
+  "every layer 2 match in the tuning set, read by hand",
+  "number of unresolved rows"
+ ],
+ "recount": {
+  "rows": "the same file and the same prepared rows, all layers, then near duplicates. No estimate is needed for layer 2, because it runs on every row.",
+  "report": "unique rows at 25%, 50% and 100% of the file over 20 random orders, the growth exponent with its range, and the projection for 50 files at the low end, middle and high end",
+  "yield": "0.80 usable answers per unique row before overlap and duplicate losses (164 of 200 pilot answers passed; 3 of 153 read or probed answers were wrong), so each loss is counted once",
+  "next_step_rule": "If the low end of the projection times the yield is at least 5,469, recommend one more file to confirm it. If only the middle reaches it, say so and recommend a second source beside it. Otherwise recommend a smaller target or a second source. The owner decides either way."
+ },
+ "cost": {
+  "usd": 0,
+  "colab_units": 0,
+  "storage": "under 50 MB",
+  "time": "Docker runs on the Mac, minutes, not hours"
+ },
+ "labels": {
+  "how": "The lead reads each task beside a one-line list of all 554 HumanEval and MBPP tasks and the 28 SwiftEval tasks, and labels it before any layer is scored. The file is hashed.",
+  "same": "a correct answer to one is a correct answer to the other, allowing a different output form, letter case or container",
+  "variant": "the same core problem with a changed boundary, direction or rule",
+  "different": "everything else",
+  "tuning_set": "the 200 tasks drawn in the pilot. The known misses are here, so nothing is judged on it.",
+  "judging_set": "300 rows drawn at random (seed 20261222) from the prepared rows, outside the 200, never read before. Used once."
+ },
+ "review": {
+  "session": "fresh read-only Opus 5.6 XHigh, 2026-12-22, verdict: revise before building",
+  "1_no_limit_on_wrong_rejections": "accepted: mark d, a threshold rule, and separate tuning and judging sets",
+  "2_more_misses_and_blind_marks": "accepted: old marks d and e replaced by 500 hand labels",
+  "3_layer_can_fail_open": "accepted: three outcomes, unresolved rows rejected, mark e",
+  "4_variants_escape": "accepted: loose result form covers case, container, rounding and extra arguments. Boundary variants are listed as not covered and reported.",
+  "5_marks_b_and_c_test_the_old_check": "accepted: mark b now scores the behavior layer alone. Saved model answers dropped.",
+  "6_unrelated_rejections": "partly: the floor applies to every task with two or fewer distinct results. Helper names keep counting, because an answer that contains a benchmark solution is still that solution.",
+  "7_opening_list_undefined": "accepted: frozen pattern, raw text for exact checks, largest weight for unseen words",
+  "8_recount_is_not_an_estimate": "accepted: 20 orders, a range, the low end decides, losses counted once",
+  "9_drop_hand_written_answers": "accepted",
+  "changed_since_review": "the behavior check runs the source's Python answers instead of the teacher's Swift answers. A second review reads the finished code and results before any build, as the review table requires for split logic."
+ },
+ "tuning_result": {
+  "rows": "200 tuning rows: 13 same, 21 variant, 166 different",
+  "floor": 0.1,
+  "line": 0.5,
+  "refinements_made_on_the_tuning_set": [
+   "A match also needs the similarity floor when the benchmark task is easy: two or fewer distinct results, or a trivial answer (an argument itself, its size, an end, an extreme, one more or less, its items joined) gets every case right. 142 of 554 tasks are easy.",
+   "The same floor applies when arguments had to be dropped, packed or unpacked.",
+   "The floor applies to unresolved tasks in the same two situations, because an unresolved run cannot say more than a match."
+  ],
+  "scores": "same 13/13, variant 10/21, different 15/166 rejected",
+  "frozen_before_judging": {
+   "data_gen/round6_overlap.py": "23a46501921e57547dfa37bcd5571edbb89e0fc0161676d841197bdf73830d5e",
+   "data_gen/round6_behavior.py": "5d5f50bceaee7afb9b82583d9d0deca098fe0ec28333b26aebf6ebeb0733c4cf",
+   "data/synth/round6/overlap_v2/labels_tune.jsonl": "c98b75ea97b4e08ac15a96cef13a0f10007352a8e94ad55a8008eab01f787c69",
+   "data/synth/round6/overlap_v2/labels_judge.jsonl": "c364b1cf0e8c2ce2d65e33010a1cb7ec83b2cd6385cad9631ec5fa79ff358479",
+   "data/synth/round6/overlap_v2/prepared.jsonl": "74861fe3a3217c7efcdc7c616042646fc96fb2fd88eb8167e6ee6e69c510ff63"
+  }
+ },
+ "first_judging_result": {
+  "when": "2026-12-22, scored once",
+  "rows": "300: 100 same, 70 variant, 130 different",
+  "c_misses": "99/100 rejected, pass. The check used in the pilot: 77/100.",
+  "d_wrong_rejections": "67/130 rejected (51.5%), FAIL against at most 20%. The check used in the pilot: 87/130.",
+  "verdict": "not usable for a build",
+  "cause": "layer 1. Detector v2 rejected 36 unrelated rows and was the only layer to catch none of the same-task rows. Test values: 7 and none. Word overlap: about 9 and one. The tuning set could not show this, because its rows had already passed those tests when the pilot drew them."
+ },
+ "second_version": {
+  "cycle": "second and last fix cycle under the project rules",
+  "design_change": "Layer 1 keeps only its exact tests: copied text, function names and whole descriptions, on the raw prompt. Word overlap, test values and detector v2 are off for this source. The closed rounds keep theirs. Layers 2 and 3 are unchanged.",
+  "tuning_set": "all 500 labelled rows, now that both sets have been seen: 113 same, 91 variant, 296 different",
+  "floor": 0.1,
+  "line": 0.55,
+  "chosen_by": "the same written rules",
+  "tuning_scores": "same 111/113, variant 41/91, different 31/296 rejected",
+  "judging_set": "300 new rows drawn at random (seed 20261223) outside the 500, labelled before scoring. Same pass marks, scored once.",
+  "frozen_before_judging": {
+   "data_gen/round6_overlap.py": "08f11f808a094f9c6f4eac287f616ef084709e7d7e2ad5c90ecee1049f195c4e",
+   "data_gen/round6_behavior.py": "5d5f50bceaee7afb9b82583d9d0deca098fe0ec28333b26aebf6ebeb0733c4cf",
+   "data/synth/round6/overlap_v2/prepared.jsonl": "74861fe3a3217c7efcdc7c616042646fc96fb2fd88eb8167e6ee6e69c510ff63",
+   "data/synth/round6/overlap_v2/behavior.jsonl": "ff6f0ca690a62d4a0d697bc2a29fac44a217f544b20d7b8892bd447beae9243f"
+  },
+  "judging_labels": {
+   "file": "data/synth/round6/overlap_v2/labels_judge2.jsonl",
+   "sha256": "a756d8573fec9a6eaef194a18f36f1da34a0291664d972eb703c334932678057",
+   "counts": {
+    "different": 156,
+    "variant": 62,
+    "same": 82
+   },
+   "borderline": "19 rows labelled 'variant' also carry a stricter label (10 'same', 9 'different'), written before scoring. The pass marks use the main label. The stricter reading is reported beside it and does not gate."
+  },
+  "result": {
+   "scored": "once, on 2026-12-22",
+   "file": "data/synth/round6/overlap_v2/judged2.json",
+   "a_known_misses": "8 of 8 rejected, pass",
+   "b_layer_2_reads_every_task": "554 of 554, pass (sandbox test)",
+   "c_misses": "81/82 rejected, 98.8% [93.4, 99.8], pass. Pilot check on the same rows: 65/82.",
+   "d_wrong_rejections": "21/156 rejected, 13.5% [9.0, 19.7], pass. Pilot check on the same rows: 93/156.",
+   "e_fail_closed": "pass (sandbox tests)",
+   "variants": "26/62 rejected. Pilot check: 45/62.",
+   "stricter_reading_not_gating": "same 90/92, different 22/165",
+   "label_error": "compare_versions was labelled 'different' but SwiftEval has the same task, so that rejection is right. The label stays as written.",
+   "still_gets_through": "36 of 172 accepted judging rows (21%) are close variants of a benchmark task, mostly prime lists, Fibonacci lists and second-largest. Among unique rows the share is about 18%."
+  }
+ },
+ "recount_result": {
+  "file": "data/synth/round6/overlap_v2/recount.json",
+  "prepared": 5096,
+  "clear": 2890,
+  "unique_quarter_half_all": [
+   252.4,
+   416.5,
+   676.2
+  ],
+  "growth_exponent": {
+   "low": 0.656,
+   "middle": 0.724,
+   "high": 0.751
+  },
+  "unique_in_50_files": {
+   "low": 8791,
+   "middle": 11480,
+   "high": 12777
+  },
+  "usable_at_0.80": {
+   "low": 7033,
+   "middle": 9184,
+   "high": 10222
+  },
+  "needed": 5469,
+  "stress_not_in_the_plan": "If growth keeps slowing as it did between quarter, half and all (0.723 then 0.699 per doubling), 50 files give about 7,667 unique and 6,133 usable. Break-even exponent 0.591.",
+  "rule_outcome": "low end reaches 5,469, so the rule recommends one more file to confirm. The owner decides."
+ },
+ "pre_build_review": {
+  "when": "2026-12-22, one fresh read-only Opus 5.6 XHigh session, in the same pass as the plan in configs/round6_build.json",
+  "reproduced": "all judged results, both random draws, all file hashes",
+  "correction_floor": "'chosen_by: the same written rules' is wrong for the floor. The rule asked for the highest of 0.10, 0.15 and 0.20 that loses no 'same' row. On the 500 tuning rows every one of them loses at least one: 0.10 loses r6_166417451 (HumanEval_35), so it catches 111 of 113, while no floor catches 112 and rejects 67 of 296 unrelated rows instead of 31. The right step was to report that no candidate met the rule. The judged results stand as measured, because the judging rows were never used to choose it.",
+  "effect": "142 of the 554 benchmark tasks are 'easy', 88 of them with only Bool results. A row that passes all tests of such a task but shares few words with it is let through. Real benchmark tasks got into the unique pool this way, for example three bracket-matching rows (HumanEval_61).",
+  "more_not_covered": [
+   "a result written as text where the benchmark returns a Bool ('Even' or 'Odd')",
+   "digits as text against numbers or digit lists",
+   "a dictionary against a list of pairs in another order",
+   "a function that needs one more argument than the benchmark gives"
+  ],
+  "freeze_question": "The code file has a later write time (13:18:44) than the judging (13:14:28). That write restored the file after deliberate breaks used to test the new tests. The frozen hash was recorded at 13:12:04 and checked again at 13:14:05, before scoring, and at 13:18 and 13:19. It is the same hash today.",
+  "word_weights_sha256": "280f09f7c9e1b8c15431e95361ba66e650f3ed66884e22cb25c63544c99acce2",
+  "word_weights_rule": "the table always comes from the prepared rows of file 40. The 'recount' command uses the rows it is given, so it must not be used on other files.",
+  "decision": "The judged code stays as it is. It is not enough as the only gate. The build adds the steps listed in configs/round6_build.json."
+ }
+}

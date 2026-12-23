@@ -302,6 +302,15 @@ def run_fingerprint_config(args, *, precision: str, train_sha: str, val_sha: str
     return cfg
 
 
+class NonFiniteTraining(RuntimeError):
+    """A NaN or infinite loss or gradient. The last saved state is still good."""
+
+
+def require_finite(what: str, value: float, step: int) -> None:
+    if not math.isfinite(value):
+        raise NonFiniteTraining(f"{what} is {value} at step {step}; stopped before using it. The last saved state is kept.")
+
+
 def accumulate_weighted_backward(model, subs: list, weights: list[float], pad_id: int, device, amp) -> float:
     """Backpropagate each micro-batch's mean loss times its weight; returns the summed weighted loss."""
     step_loss = 0.0
@@ -328,10 +337,10 @@ def backup_results(results_dir: Path, backup_dir: Path, names: list[str], ckpt_s
 
 def finish_skipped_public_eval(*, tag: str, base_model: str, final_dir: Path, results_dir: Path,
                                backup_dir: Path | None, ckpt_name: str, extra: dict,
-                               extra_files: list[str] = ()) -> dict:
-    """--skip-public-eval: no benchmark call and no best-checkpoint selection. Writes the results JSON and a
-    summary that says so (replacing any stale benchmark summary for this tag), then backs up the final checkpoint
-    even when a best checkpoint exists."""
+                               extra_files: list[str] = (), best: dict | None = None) -> dict:
+    """--skip-public-eval: no benchmark call. Writes the results JSON and a summary that says so (replacing any stale
+    benchmark summary for this tag), then backs up the final checkpoint. `best` is this run's epoch with the lowest
+    validation loss, already saved and backed up in the epoch loop, or None if no epoch beat the starting model."""
     final_src = resolve_checkpoint_dir(final_dir)
     if final_src is None:
         raise RuntimeError(f"final checkpoint missing at {final_dir}")
@@ -339,15 +348,18 @@ def finish_skipped_public_eval(*, tag: str, base_model: str, final_dir: Path, re
         "tag": tag,
         "model_id": f"{base_model}::SFT(final)",
         "checkpoint": "final",
-        "evaluation": {"public_benchmarks": "skipped", "best_checkpoint_selection": "skipped",
+        "best_checkpoint": best,
+        "evaluation": {"public_benchmarks": "skipped", "best_checkpoint_selection": "validation_loss",
                        "reason": "--skip-public-eval"},
         **extra,
     }
     results_dir.mkdir(parents=True, exist_ok=True)
     (results_dir / f"{tag}.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
     (results_dir / f"{tag}_summary.md").write_text(
-        f"# {tag}\n\nPublic benchmark evaluation skipped (--skip-public-eval). Final checkpoint only; "
-        "no SwiftEval or HumanEval-Swift scores were produced for this run.\n", encoding="utf-8")
+        f"# {tag}\n\nPublic benchmark evaluation skipped (--skip-public-eval). No SwiftEval or HumanEval-Swift "
+        "scores were produced for this run. Final checkpoint saved. "
+        + (f"Lowest validation loss {best['val_loss']} at epoch {best['epoch']}, saved as best.\n" if best else
+           "No epoch beat the starting validation loss, so there is no best checkpoint.\n"), encoding="utf-8")
     print(f"Public evaluation skipped; final checkpoint at {final_src}", flush=True)
     if backup_dir:
         backup_results(results_dir, backup_dir, [f"{tag}.json", f"{tag}_summary.md", *extra_files],
@@ -621,8 +633,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--base-revision", default=None,
                     help="Pin the stock model and tokenizer to this 40-character commit hash (bound to resume).")
     ap.add_argument("--skip-public-eval", action="store_true",
-                    help="Skip all public benchmark calls and best-checkpoint selection; keep and back up the final "
-                         "checkpoint, history and results JSON (marked skipped).")
+                    help="Skip all public benchmark calls. The final checkpoint and the epoch with the lowest validation "
+                         "loss are still saved and backed up, with history and results JSON.")
     args = ap.parse_args(argv)
     check_matched_args(args)
     check_revision(args.base_revision)
@@ -738,6 +750,7 @@ def main(argv: list[str] | None = None) -> None:
         scheduler.load_state_dict(tensors["scheduler"])
         set_torch_rng_state(tensors["torch_rng"])
         best_val, history = float(meta["best_val"]), meta["history"]
+        best_epoch = meta.get("best_epoch")
         best_saved = bool(meta.get("best_saved", bool(history) and best_val < float(history[0]["val_loss"])))
         if best_saved and resolve_checkpoint_dir(best_dir) is None and restore_from_backup(best_dir, backup_best):
             print(f"Restored saved SFT best checkpoint from {backup_best}", flush=True)
@@ -745,9 +758,10 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Resumed SFT from {state_dir}: epoch {start_epoch}, step {global_step}/{total_steps}", flush=True)
     else:
         init_val = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device, autocast=amp)
+        require_finite("validation loss", init_val, 0)
         print(f"Initial val_loss (epoch 0): {init_val:.4f}", flush=True)
         best_val = init_val
-        best_saved = False
+        best_saved, best_epoch = False, None
         history = [{"epoch": 0, "val_loss": round(init_val, 4)}]
         start_epoch, start_pos, global_step, running_loss = 1, 0, 0, 0.0
         t0 = time.time()
@@ -755,7 +769,7 @@ def main(argv: list[str] | None = None) -> None:
     def _save_state(epoch_next: int, pos_next: int, run_loss: float) -> None:
         meta = {"kind": "sft", "fingerprint": run_fp, "epoch": epoch_next, "batch_start": pos_next,
                 "global_step": global_step, "running_loss": run_loss, "best_val": best_val,
-                "best_saved": best_saved, "history": history, "elapsed_s": time.time() - t0}
+                "best_saved": best_saved, "best_epoch": best_epoch, "history": history, "elapsed_s": time.time() - t0}
         if matched:
             meta["track_accounting"] = track_accounting
         save_train_state(
@@ -814,7 +828,8 @@ def main(argv: list[str] | None = None) -> None:
                     [sum(shifted_label_count(labs) for _, labs in sub) for sub in subs], args.loss_weighting)
             step_loss = accumulate_weighted_backward(model, subs, weights, tokenizer.pad_token_id, device, amp)
 
-            torch.nn.utils.clip_grad_norm_(opt_params, 1.0)
+            require_finite("loss", step_loss, global_step + 1)
+            require_finite("gradient norm", float(torch.nn.utils.clip_grad_norm_(opt_params, 1.0)), global_step + 1)
             optimizer.step()
             scheduler.step()
             optimizer.zero_grad(set_to_none=True)
@@ -840,13 +855,14 @@ def main(argv: list[str] | None = None) -> None:
 
         val_loss = evaluate_val_loss(model, val_data, tokenizer.pad_token_id, args.micro_batch, device,
                                      autocast=amp)
+        require_finite("validation loss", val_loss, global_step)
         avg_train = running_loss / max(1, steps_per_epoch)
         print(f"Epoch {epoch} complete: train_loss={avg_train:.4f}, val_loss={val_loss:.4f}", flush=True)
         history.append({"epoch": epoch, "train_loss": round(avg_train, 4), "val_loss": round(val_loss, 4)})
-        if not args.skip_public_eval and val_loss < best_val:
+        if val_loss < best_val:
             best_val = val_loss
             _save_model(best_dir)
-            best_saved = True
+            best_saved, best_epoch = True, epoch
             msg = f"  -> Saved new best checkpoint ({best_val:.4f}) to {best_dir}"
             if backup_best is not None:
                 _, mmsg = safe_mirror(best_dir, backup_best)
@@ -882,7 +898,8 @@ def main(argv: list[str] | None = None) -> None:
         extra["sft_elapsed_min"] = round((time.time() - t0) / 60, 2)
         finish_skipped_public_eval(tag=args.tag, base_model=args.base_model, final_dir=final_dir,
                                    results_dir=args.results_dir, backup_dir=args.backup_dir,
-                                   ckpt_name=args.ckpt_dir.name, extra=extra, extra_files=extra_files)
+                                   ckpt_name=args.ckpt_dir.name, extra=extra, extra_files=extra_files,
+                                   best={"epoch": best_epoch, "val_loss": round(best_val, 4)} if best_saved else None)
         print("PHASE2_SFT_DONE", flush=True)
         return
 

@@ -1,0 +1,78 @@
+{
+ "name": "round6-step1-scoring",
+ "fixed": "2026-12-21, before any of these scores existed",
+ "question": "Did Round 5 RL help or hurt the SFT model on public tests, and how do stock and Round 5 score on MBPP-Swift, the new evaluation set?",
+ "change": "none, scoring only",
+ "training": false,
+ "models": {
+  "stock": {
+   "dir": "checkpoints/stock/Qwen2.5-Coder-0.5B-Instruct/ea3f2471cf1b1f0db85067f1ef93848e38e88c25",
+   "model_sha256": "f9523886352217ded3aeeef552b381af79d568c6d49a4b9e423288cea56b0a44"
+  },
+  "r5-sft": {
+   "dir": "checkpoints/round5/r5_sft",
+   "model_sha256": "a8f19a2041c4dc58cf66f91ab482fd70a0edb299127b2d41e2e2583280f535b6"
+  },
+  "r5-grpo": {
+   "dir": "checkpoints/round5/r5_grpo",
+   "model_sha256": "96575598b99e676e7f9b144f2a9050f6fa21632a2a3addf1861b13d60db6c6ee"
+  }
+ },
+ "main_comparison": {
+  "candidate": "r5-grpo",
+  "reference": "r5-sft",
+  "on": "pooled HumanEval-Swift (158) + MBPP-Swift (396)",
+  "reading": "RL helped if the 95% interval is above 0, hurt if it is below 0, otherwise no clear effect"
+ },
+ "other_comparisons": [
+  [
+   "r5-sft",
+   "stock"
+  ],
+  [
+   "r5-grpo",
+   "stock"
+  ]
+ ],
+ "method": "task pass rate over 2 seeds, paired bootstrap of 20,000 draws, seed 42, resampled inside each benchmark, every task weighted equally",
+ "also_reported": [
+  "each benchmark alone",
+  "120 HumanEval-Swift tasks without strict v3 overlap",
+  "MBPP-Swift without the tasks that resemble Round 5 training rows",
+  "SwiftEval-25, descriptive"
+ ],
+ "decides": "nothing by itself. It never promotes a model, and it does not cancel the Round 6 data plan (docs/ROUND6_PROPOSAL.md)",
+ "cost": "$0, 0 Colab units, this Mac only",
+ "reused_reports": {
+  "stock": "data/runs/round4_transfer/stock_report.json",
+  "r5-grpo": "data/runs/round5_transfer/r5-grpo_report.json"
+ },
+ "mbpp_swift": {
+  "source": "nuprl/MultiPL-E, config mbpp-swift, split test",
+  "license": "MIT (dataset card)",
+  "revision": "28441b6024e71d4a1c1c0f6bf171c935cd5a43f2",
+  "rows": 396,
+  "sha256": "97e5cb01eb7f0b41acb777930abc6d3991aea6341e52b0e25687b386ac7827b5",
+  "rule": "evaluation only, never training data from Round 6 on. The published v3 release trained on it.",
+  "resembles_round5_training": [
+   "mbpp_141_pancake_sort",
+   "mbpp_168_frequency",
+   "mbpp_172_count_occurance",
+   "mbpp_242_count_charac",
+   "mbpp_257_swap_numbers",
+   "mbpp_267_square_Sum",
+   "mbpp_272_rear_extract",
+   "mbpp_295_sum_div",
+   "mbpp_555_difference",
+   "mbpp_557_toggle_string",
+   "mbpp_566_sum_digits",
+   "mbpp_607_find_literals",
+   "mbpp_617_min_Jumps",
+   "mbpp_66_pos_count",
+   "mbpp_71_comb_sort",
+   "mbpp_743_rotate_right",
+   "mbpp_807_first_odd"
+  ],
+  "resembles_method": "data_gen.dedup.HeldOutDedup with default limits, each task against the 885 Round 5 training and validation problems. A match can be a false positive."
+ }
+}

@@ -1,0 +1,122 @@
+{
+ "status": "closed on 2026-12-22. Verdict by the rule: enough. See the caveat. $0.",
+ "question": "Does one source file predict the next one, and do 50 files hold enough unique rows for the 5,469 we need?",
+ "change": "a second source file. No filter, threshold or check changes.",
+ "comparison": "file 40, counted in configs/round6_overlap_v2.json: 5,096 prepared, 2,890 clear, 676.2 unique",
+ "source": {
+  "dataset": "nvidia/OpenCodeInstruct",
+  "revision": "8f3ba5bafe4d6e8db46082cf7ae6741bc370604d",
+  "license": "CC BY 4.0, attribution required",
+  "file": "data/train-00007-of-00050.parquet",
+  "draw": "the next different value of the sequence that picked file 40: random.Random(42).randrange(50) gives 40, then 7"
+ },
+ "steps": [
+  "Rows with average_test_score 1, then round6_source.prepare(), as for file 40.",
+  "Overlap check version two, code unchanged. Word weights stay those of file 40, because the check was judged with them.",
+  "Unique rows: 10 seeds, each counted in both directions (one file, then the other added), without near duplicates of Round 5 rows. Stock openings hidden, as in the last recount."
+ ],
+ "projection": {
+  "growth": "exponent e = log2(unique in both files / average unique in one file), per seed",
+  "fifty_files": "unique in both x 25^e, lowest, middle and highest seed",
+  "slowing": "the exponent keeps falling per doubling at the average rate seen from a quarter file to two files",
+  "usable": "unique x 0.80"
+ },
+ "rule": {
+  "needed": 5469,
+  "enough": "lowest seed and slowing case both reach 5,469 usable: recommend writing the build plan",
+  "borderline": "only one of them reaches it: recommend this source plus a second one, or a smaller target",
+  "not_enough": "neither reaches it: a second source or a smaller target",
+  "also_reported": "the same figures with the 18.1% close variants removed, and how many files would be needed",
+  "stop": "if the share of rows rejected by the overlap check differs by more than 10 points from file 40 (43.3%), read a sample by hand before trusting the count",
+  "decides": "the owner"
+ },
+ "cost": "$0, one download of about 114 to 155 MB, about 15 minutes, under 1 GB of disk",
+ "code_sha256": {
+  "data_gen/round6_overlap.py": "08f11f808a094f9c6f4eac287f616ef084709e7d7e2ad5c90ecee1049f195c4e",
+  "data_gen/round6_behavior.py": "5d5f50bceaee7afb9b82583d9d0deca098fe0ec28333b26aebf6ebeb0733c4cf",
+  "data_gen/round6_source.py": "2480a0d229c90d717f10a4cc97f9c2f401507359025f252cbd5859fc8ceb1d2d",
+  "data_gen/py_to_swift.py": "3a77678f8eb9057dcac66ed3f9407ffb0dce94a7d42bb0fb963d041ed50a7e4a",
+  "data_gen/dedup.py": "ddb79bfb8da16972ff40ede025b943416cae08b63e71e9aeb38ca5e2cf3e5a07"
+ },
+ "result": {
+  "file_sha256": "2839de0d6c4d1691710dbc63f43cd816e7c02a943f8e2c07087bbf5fa26172ce",
+  "files_first_40_then_7": [
+   {
+    "prepared": 5096,
+    "clear": 2890,
+    "rejected_share": 0.4329,
+    "rejected_by": {
+     "1_exact": 694,
+     "3_wording": 531,
+     "2_behavior": 1816
+    }
+   },
+   {
+    "prepared": 15645,
+    "clear": 8317,
+    "rejected_share": 0.4684,
+    "rejected_by": {
+     "3_wording": 1946,
+     "2_behavior": 6052,
+     "1_exact": 2626
+    }
+   }
+  ],
+  "unique_alone": [
+   678.3,
+   657.7
+  ],
+  "unique_quarter_half_one_two": [
+   275.9,
+   431.1,
+   668.0,
+   1064.2
+  ],
+  "growth_per_doubling": [
+   0.644,
+   0.632,
+   0.672
+  ],
+  "usable_in_50_files": {
+   "lowest": 7048,
+   "middle": 7400,
+   "highest": 7944,
+   "slowing": 7400
+  },
+  "without_close_variants": {
+   "lowest": 5772,
+   "middle": 6061,
+   "highest": 6506,
+   "slowing": 6061
+  },
+  "files_needed": {
+   "lowest": 34,
+   "middle": 32,
+   "highest": 30,
+   "slowing": 32
+  },
+  "files_needed_without_close_variants": {
+   "lowest": 47,
+   "middle": 43,
+   "highest": 39,
+   "slowing": 43
+  },
+  "verdict": "enough",
+  "stop_rule": "rejected share 46.8% against 43.3%, 3.5 points apart: not triggered",
+  "counting_method": "near-duplicate pairs computed once, then replayed per order. Reproduces the published file 40 count exactly (252.4, 416.5, 676.2).",
+  "code_sha256": {
+   "data_gen/round6_supply.py": "c088d5b3ea2dc3da15a907ff50745f4c3558131e017979e34c8d929c0641e0b1"
+  },
+  "private_outputs": {
+   "prepared.jsonl": "da3e979c86db153522253a77fc5ec8d61cf2a2292a1544683f5f39a80df5e75d",
+   "behavior.jsonl": "cac149986743ff3c5aa97f18fbe3f5504cb262eccacd1bc198dbc036f7d11796",
+   "supply.json": "7282eadedeba9298a3cc1b21faab04f0549c31d326d276a13335cff62181dc06",
+   "by_type.json": "a20ceb9ebbc06b0cc0c92365923be1743a98c91f95cc6b325467b906f5917c05"
+  }
+ },
+ "caveat_found_after": {
+  "files_are_not_shuffled": "Rows are stored in blocks by type. File 7 is 100% algorithmic self-instruct. File 40 lies across four blocks. So a projection per file mixes growth with the change of type, and the slowing case did not slow for that reason.",
+  "by_type_not_gating": "Growth measured inside each type, with the totals suggested by the paper's ablation sizes (3M self-instruct, 2M evol-instruct, 2.5M per domain; our reading, not a stated table). All evolved rows follow the poorer evolved group. Growth keeps slowing: about 5,700 usable, 4,700 without close variants. Steady growth: about 7,800 and 6,400.",
+  "variant_share": "the 18.1% was measured on file 40 only"
+ }
+}

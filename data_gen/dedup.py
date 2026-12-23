@@ -8,6 +8,9 @@ Covers:
    - `data/eval/baseline_prompts.jsonl` (all 183 rendered prompts)
    Checks exact hashes, exact & canonicalized (snake_case <-> camelCase) identifiers,
    boilerplate-stripped prompt n-grams/Jaccard/containment, and code/context/test overlap.
+   Round 6 data must also pass `mbpp_path=MBPP_SWIFT_PATH` (396 tasks, evaluation only from Round 6 on). It is off by
+   default because the closed Round 4 and 5 builds are pinned to the three files above. The option also compares
+   assertion values with MBPP and HumanEval, which finds reworded and renamed copies that keep their test values.
 2. `CorpusDedupIndex`: Fast inverted-index family and content collision checker for
    prior v3 SFT/RL datasets, intra-Round-4 family clustering (variants, repairs,
    context splits, weighted copies), and cross-split leakage audits.
@@ -27,6 +30,7 @@ REPO = Path(__file__).resolve().parents[1]
 SWIFTEVAL_PATH = REPO / "data/eval/swifteval/problems.jsonl"
 HUMANEVAL_PATH = REPO / "data/eval/humaneval_swift.jsonl"
 BASELINE_PROMPTS_PATH = REPO / "data/eval/baseline_prompts.jsonl"
+MBPP_SWIFT_PATH = REPO / "data/eval/mbpp_swift.jsonl"
 
 WORD_RE = re.compile(r"[a-z0-9_]+")
 FUNC_RE = re.compile(r"\bfunc\s+([A-Za-z_]\w*)\s*[<(]")
@@ -64,6 +68,12 @@ PROMPT_BOILERPLATE_PHRASES: tuple[str, ...] = (
     "Do not include tests, assert statements, or example usage.",
     "Complete the following Swift function.",
 )
+
+# The opening nearly every MBPP task shares. Left in, it alone matches unrelated "Write a function to ..." requests.
+MBPP_STEM_RE = re.compile(r"^\s*write\s+a\s+(?:swiftthon\s+)?function\s+(?:(?:to|that|which|for)\s+)?", re.I)
+# MultiPL-E rewrote these words for Swift. Python source data keeps the originals, so both sides are mapped.
+LITERAL_RE = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|\b(?:true|false|nil)\b')
+MBPP_WORDS = {"list": "array", "lists": "arrays", "none": "nil", "swiftthon": "python"}
 
 # Generic short names & Swift stdlib types that legitimately appear in unrelated Swift code
 GENERIC_NAMES: set[str] = {
@@ -266,6 +276,46 @@ def extract_decl_signatures(text: str) -> set[str]:
     return sigs
 
 
+def assertion_values(tests: str) -> set[tuple[str, ...]]:
+    """The sorted literals of each one-line assertion, so names, labels and order do not matter. Assertions with a
+    single value, such as `assert(ok == true)`, identify nothing and are left out."""
+    out = set()
+    for line in tests.splitlines():
+        if "assert(" in line:
+            lits = [x if x[0] in '"tfn' else repr(float(x)) for x in LITERAL_RE.findall(line)]
+            if len(lits) >= 2:
+                out.add(tuple(sorted(lits)))
+    return out
+
+
+def _is_counting_run(values: tuple[str, ...]) -> bool:
+    """Only small consecutive whole numbers, like [1, 2, 3, 4]: common in unrelated tests."""
+    if any(v[0] in '"tfn' for v in values):
+        return False
+    nums = sorted({float(v) for v in values})
+    return 0 <= nums[0] and nums[-1] <= 9 and nums == [nums[0] + i for i in range(len(nums))]
+
+
+def same_test_values(shared: set[tuple[str, ...]]) -> bool:
+    """Limits measured on 2026-12-22: finds 394 of 396 MBPP and 158 of 158 HumanEval tasks when renamed and reworded,
+    and flags 25 of 835 Round 5 rows."""
+    size = {k: sum(map(len, k)) for k in shared}
+    return (len(shared) >= 3 or (len(shared) >= 2 and sum(size.values()) >= 20)
+            or any(n >= 24 and not _is_counting_run(k) for k, n in size.items()))
+
+
+def _mbpp_words(text: str) -> list[str]:
+    return [MBPP_WORDS.get(w, w) for w in _norm_words(text)]
+
+
+def _split_mbpp_prompt(prompt: str) -> tuple[str, str]:
+    """(description without its stock opening, signature) of one MBPP-Swift prompt."""
+    lines = prompt.splitlines()
+    doc = " ".join(x.strip()[3:].strip() for x in lines if x.strip().startswith("///"))
+    code = "\n".join(x for x in lines if not x.strip().startswith("///"))
+    return MBPP_STEM_RE.sub("", doc), code
+
+
 def _load_jsonl_required(path: Path, *, require_file: bool, label: str) -> list[dict]:
     if not path.exists():
         if require_file:
@@ -304,6 +354,7 @@ class HeldOutDedup:
         max_containment: float = 0.78,
         min_containment_tokens: int = 12,
         require_files: bool = True,
+        mbpp_path: Path | None = None,
     ) -> None:
         self.swifteval_path = Path(swifteval_path)
         self.humaneval_path = Path(humaneval_path)
@@ -318,6 +369,8 @@ class HeldOutDedup:
 
         self.held_out_texts: list[tuple[str, set[str], set[tuple[str, ...]]]] = []
         self.held_out_test_ngrams: list[tuple[str, set[tuple[str, ...]]]] = []
+        self.held_out_phrases: list[tuple[str, str]] = []
+        self.held_out_values: list[tuple[str, set[tuple[str, ...]]]] = []
         self.held_out_hashes: dict[str, str] = {}
         self.blocked_ids: set[str] = set()
         self.blocked_canon_ids: dict[str, str] = {}
@@ -358,6 +411,19 @@ class HeldOutDedup:
             label = f"baseline_prompt:{r.get('benchmark', 'unknown')}:{r.get('problem_id', 'unknown')}"
             user_text = r.get("user", "")
             self._add_held_out(label, user_text, raw_hash_texts=[user_text])
+
+        if mbpp_path is not None:  # asked for, so always required
+            mb_rows = _load_jsonl_required(Path(mbpp_path), require_file=True, label="mbpp_swift")
+            self.source_hashes["mbpp_swift"] = file_sha256(Path(mbpp_path))
+            self.source_counts["mbpp_swift"] = len(mb_rows)
+            self.held_out_values = [(f"{bench}:{r['name']}", assertion_values(r["tests"]))
+                                    for bench, rows in (("mbpp", mb_rows), ("humaneval", he_rows)) for r in rows]
+            for r in mb_rows:
+                label = f"mbpp:{r['name']}"
+                description, signature = _split_mbpp_prompt(r["prompt"])
+                self._add_held_out(label, f"{description}\n{signature}", raw_hash_texts=[r["prompt"]])
+                self.held_out_phrases.append((label, f" {' '.join(_mbpp_words(description))} "))
+                self._add_held_out_tests(label, r["tests"])
 
     def _add_held_out(
         self,
@@ -432,7 +498,14 @@ class HeldOutDedup:
             c = hit_canon[0]
             return True, f"canonical_identifier_match:{c}:{self.blocked_canon_ids[c]}"
 
-        # 3. Boilerplate-stripped prompt n-grams, Jaccard, and containment
+        # 3. A whole MBPP description inside the prompt, whatever the function is called
+        if self.held_out_phrases:
+            words = f" {' '.join(_mbpp_words(prompt))} "
+            for label, phrase in self.held_out_phrases:
+                if phrase in words:
+                    return True, f"description:{label}"
+
+        # 4. Boilerplate-stripped prompt n-grams, Jaccard, and containment
         p_stripped = strip_prompt_boilerplate(prompt)
         p_words = _norm_words(p_stripped)
         p_set = set(p_words)
@@ -461,7 +534,7 @@ class HeldOutDedup:
                     if cont >= self.max_containment:
                         return True, f"containment:{label}:{cont:.2f}"
 
-        # 4. Held-out test suite n-gram overlap (catches copied test harnesses)
+        # 5. Held-out test suite n-gram overlap (catches copied test harnesses)
         if tests or response:
             t_words = _norm_words(strip_swift_comments(f"{response}\n{tests}"))
             t_ngrams = _ngrams(t_words, self.ngram_n, lexical_only=True)
@@ -470,6 +543,12 @@ class HeldOutDedup:
                     overlap = len(t_ngrams & h_tng)
                     if overlap >= self.max_combined_ngram_overlap:
                         return True, f"test_ngram_overlap:{label}:{overlap}"
+
+        # 6. The same inputs and results as a benchmark task, under any name or wording
+        if self.held_out_values and (values := assertion_values(tests)):
+            for label, held in self.held_out_values:
+                if same_test_values(shared := values & held):
+                    return True, f"test_values:{label}:{len(shared)}"
 
         return False, ""
 
