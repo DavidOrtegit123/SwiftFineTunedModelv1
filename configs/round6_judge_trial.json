@@ -1,0 +1,89 @@
+{
+ "name": "round6_judge_trial",
+ "status": "done on 2026-12-22: failed. 61 of 80 same-task rows flagged, 72 needed. $0.084 of $0.20 spent. The approval is used up.",
+ "question": "Can DeepSeek Flash find the benchmark tasks that the lead misses when reading, with few enough false alarms to check by hand?",
+ "change": "none to any model or data. It names a matching benchmark task or none. It writes no training data.",
+ "comparison": "the lead's big read of 8,046 rows, which caught an estimated third to half of the same-task rows",
+ "judge": {
+  "model": "deepseek-flash",
+  "thinking": false,
+  "temperature": 0.0,
+  "rows_per_call": 10,
+  "max_tokens": 1600,
+  "sees": "the public benchmark list (HumanEval-Swift, MBPP-Swift and SwiftEval: 579 tasks with one example each) and the task text of rows from the public dataset nvidia/OpenCodeInstruct. No labels, no private tests, no answers.",
+  "says": "for each row the core task in a few words, then up to three benchmark tasks with same or variant, or none"
+ },
+ "definitions": {
+  "same": "a correct answer to one is a correct answer to the other, allowing a different output form, letter case or container",
+  "variant": "the same core problem with a changed boundary, direction or rule"
+ },
+ "rows": {
+  "seed": 44,
+  "try": "20 same, 60 variants, 100 unrelated. Only for the format and the wording of the prompt, at most two prompt versions. None from the same-task rows found by the random checks.",
+  "test": "80 same (all 8 found only by the two random checks are here), 240 variants, 464 unrelated. Scored once, with the prompt frozen.",
+  "unrelated": "rows of the two 300-row checks without a label"
+ },
+ "pass_marks_fixed_before_any_call": {
+  "same_flagged": "at least 72 of 80 test rows with a same-task label get any benchmark task named",
+  "same_right_task": "at least 64 of 80 get the labelled benchmark task named",
+  "hard_same_flagged": "at least 7 of the 8 found only by the random checks get any task named",
+  "false_alarms": "at most 46 of 464 unrelated test rows get a task named (10%, about 790 rows to read in the full run)",
+  "full_run_cost": "at most $1.70 for 7,864 rows at the test's cost per row",
+  "missing_answers": "a row without a readable answer counts as not flagged"
+ },
+ "verdict": "all five pass: ask the owner for the full run. Any fails: stop and report, no third prompt on these rows.",
+ "also_reported_never_decides": [
+  "variants flagged",
+  "same against variant wording",
+  "results by where the label came from",
+  "tokens and cost"
+ ],
+ "limits": [
+  "the labels are the lead's own. Rows found by word lists are easier, so the 8 random ones and the 42 from the big read matter most.",
+  "matches are much more common in the trial than in the data (10% same against about 1%), which can make a judge more alert",
+  "80 rows give a wide interval: 72 of 80 is 90%, 95% interval 81 to 95%"
+ ],
+ "cost": {
+  "usd_cap": 0.2,
+  "usd_expected": "0.08 to 0.15"
+ },
+ "result_2026-12-22": {
+  "verdict": "fail: stop and report, as the plan says",
+  "marks": {
+   "same_flagged": "61 of 80 (76%, interval 66 to 84%), 72 needed: fail",
+   "same_right_task": "57 of 80, 64 needed: fail",
+   "hard_same_flagged": "5 of 8, 7 needed: fail",
+   "false_alarms": "31 of 464 (6.7%), limit 46: pass",
+   "full_run_cost": "$0.49, limit $1.70: pass"
+  },
+  "same_flagged_by_label_source": {
+   "word lists": "33 of 35",
+   "big read": "23 of 37",
+   "random checks": "5 of 8"
+  },
+  "variants": "123 of 240 flagged",
+  "the_shortlist_is_good": "the right task is among the five named for 72 of 80 same-task rows, all 8 hard ones and 226 of 240 variants, and is the first one named for 62 of 80. Adding the 10 nearest by a local embedding model (bge-base) for the row text and for the judge's own summary gives 77 of 80. Weak part: the grade.",
+  "try_rows": {
+   "version_1": "up to three matches or none: 13 of 20 same-task rows, 4 of 100 false alarms. It described the task correctly and then said none without searching the list.",
+   "version_2": "always the five closest with a grade: 16 of 20, 4 of 100. The right task was among the five for 19 of 20."
+  },
+  "prompt_sha256": {
+   "version_1": "2fb04379db88642279a5a09eb1db761b4030df39082106c1f648a1e054e71104",
+   "version_2_and_test": "3d5b2759d393f7de273ff49cb93e99b08a1659a4711cafacec816d771ac7e536"
+  },
+  "files_sha256": {
+   "parts.json": "9d79b850ab8019cab1b48b479121a27f546957af835553dc5651ee6d9a51a63b",
+   "try_v1.jsonl": "5813e7f67dfc0a6f9890bf7027f3df953e737c0f7897612b17d90aec23f7be83",
+   "try_v2.jsonl": "c5d12dd2c9ad77c986c9a425bab9489aba9ed9d3ff8f41b9c6f3679aee6c6900",
+   "test.jsonl": "d233bc458b8e81981b119889759320c161f6918341770e322f2df44d43f272bd"
+  },
+  "calls": 115,
+  "usd": 0.0835,
+  "deviations": [
+   "version 2 names five tasks, not up to three, and adds the grades related and no. Only same and variant count as a flag.",
+   "after the try rows, the reader was changed to take 'no' five times as none. This changes no mark, because a row without an answer already counted as not flagged.",
+   "the lead wrote the prompt after having read the test rows during labelling"
+  ],
+  "test_rows": "only totals were looked at, so the rows can judge a different design once more, with this noted"
+ }
+}

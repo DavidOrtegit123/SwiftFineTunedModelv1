@@ -1,0 +1,100 @@
+{
+ "name": "round6-step2-pilot",
+ "status": "approved by the owner on 2026-12-22: one source file, one balance check, up to $0.30 of DeepSeek calls, and the 5.6% context share",
+ "written": "2026-12-22, before any source row was downloaded or any teacher call was made. Revised the same day after one independent plan review.",
+ "question": "Can we build the rest of a 6,048-row verified Swift set from nvidia/OpenCodeInstruct within $6.50, and which way of writing the Swift gives more usable rows?",
+ "change": "none to any model. Data pilot only, no training.",
+ "comparison": {
+  "A": "Swift written from the training prompt alone (description and Swift signature)",
+  "B": "the same, plus the source's Python answer to translate",
+  "pairing": "both arms get the same 200 source tasks, the same signature and the same tests"
+ },
+ "target": {
+  "training_rows": 6048,
+  "validation_rows": 200,
+  "round5_rows_reused": 779,
+  "new_rows_needed": 5469,
+  "round5_rows_reused_note": "835 Round 5 rows minus 56 that match a public test once MBPP is screened. 341 of the 779 have context.",
+  "context_share": "339 of 6,048 rows (5.6%) and 113 of 2,016, all from Round 5. The proposal said 15%, but this source has almost no context tasks and writing the other 566 rows would cost about $2. Approved by the owner on 2026-12-22.",
+  "other_formats": "doc comment and plain request keep their 40 to 45 ratio"
+ },
+ "source": {
+  "dataset": "nvidia/OpenCodeInstruct",
+  "revision": "8f3ba5bafe4d6e8db46082cf7ae6741bc370604d",
+  "license": "CC BY 4.0, attribution required",
+  "download": "one file, data/train-00040-of-00050.parquet (index drawn with random.Random(42).randrange(50)), about 114 to 155 MB and about 100,000 rows",
+  "why_one_file": "the online row viewer fails for this dataset, and the free filters below need many rows to measure",
+  "limit": "it is not known whether rows are shuffled across files, so the sample may not represent the whole set. Report the domain and generation_algorithm counts."
+ },
+ "source_filters_free_and_offline": [
+  "average_test_score is 1 and every recorded test status is pass. We rely on the dataset's own Python result: the pinned Swift image has no Python, and source code is never run on the Mac.",
+  "every score in llm_judgement is at least 4 of 5. If the field has another scale, stop and record the change before drawing tasks.",
+  "data_gen/py_to_swift.py turns the signature and at least 3 different assertions into Swift without guessing a type. It refuses functions that raise errors.",
+  "one script renders the final training prompt (doc comment or plain request) from the description. Descriptions that need Python-only behavior are dropped. The script is written and frozen after reading the file's wording and before the draw, and 20 rendered prompts are read by hand.",
+  "that same rendered prompt, the signature and the translated tests match no public benchmark: HeldOutDedup(mbpp_path=MBPP_SWIFT_PATH), which also compares test values, plus detector v2",
+  "no near duplicate of a Round 5 row or of another filtered row (CorpusDedupIndex). The rows left are the unique filtered rows."
+ ],
+ "sample": {
+  "tasks": 200,
+  "draw": "simple random from the rows left after the filters, seed 42",
+  "report": "rows left after each filter, and unique rows at 25%, 50% and 100% of the file"
+ },
+ "teacher": {
+  "model": "deepseek-flash",
+  "calls": 400,
+  "calls_per_task_and_arm": 1,
+  "temperature": 0.2,
+  "max_tokens": 1600,
+  "sees_tests": false,
+  "retries": "transport errors only, never a second answer",
+  "when": "off-peak hours only",
+  "order": "A and B for one task are sent together, so an early stop leaves complete pairs"
+ },
+ "usable_row": [
+  "compiles and passes every translated test in the no-network, read-only Docker sandbox",
+  "passes 10 of 10 reruns",
+  "passes the public-benchmark screens again with the answer included",
+  "matches no dev_cal, sealed_cal or Design A dev row (counts only)",
+  "is not a near duplicate of a Round 5 row or of an earlier usable row in the same arm",
+  "fits 2,048 tokens with an exact prompt prefix, and its tests name no pass marker"
+ ],
+ "metric": "usable rows per arm out of the complete pairs. A task whose answer came back empty counts as not usable. A task that was never sent does not count.",
+ "quality_checks": {
+  "copied_mistakes": "read up to 20 tasks where B passed and A compiled but returned a wrong value. Count those where the description really determines the tested value.",
+  "extra_inputs": "where both arms pass, run both answers in the sandbox on recombined inputs from the task's own assertions. Read up to 20 disagreements. wrong_share is the disagreement rate times the share of read cases where the chosen arm is wrong on a valid input.",
+  "benchmark_look_alikes": "read the 20 usable rows closest to an MBPP or HumanEval task. If one is the same task, tighten the screen and rescreen before the build."
+ },
+ "decision_fixed_now": {
+  "code": "eval/round6_pilot_decision.py, tested in tests/test_round6_pilot_decision.py",
+  "1_complete": "under 150 complete pairs: no decision, resume the run",
+  "2_arm": "A, unless B minus A has a paired 95% lower bound above 0 (stratified_bootstrap, 20,000 draws, seed 42) and at least 80% of the copied_mistakes tasks support B",
+  "3_cost": "stop if new_rows_needed times the chosen arm's cost per usable row is above $6.50 minus the pilot's spend",
+  "4_supply": "measure a second file if unique filtered rows times 50 files times the yield is under 3 times new_rows_needed",
+  "5_quality": "ask the owner before building if the chosen arm's yield is under 50% or wrong_share is above 10%",
+  "otherwise": "go: ask the owner to approve the build"
+ },
+ "also_reported_never_decides": [
+  "tasks solved by A or, failing that, B, for planning",
+  "failures by type: no code, compile error, wrong result, timeout, unstable, public overlap, private overlap, duplicate, too long",
+  "tokens and cost per arm"
+ ],
+ "limits": [
+  "200 tasks give about 7 points either way on a 50% yield",
+  "a benchmark task that was reworded and also given new test values passes every automatic screen. The hand read is the only check on that.",
+  "source tests were written by a model. extra_inputs estimates how often a wrong answer still passes, for this pilot only."
+ ],
+ "cost": {
+  "usd_cap": 0.3,
+  "usd_expected": "0.12 to 0.25",
+  "balance": "check once with the free get_balance call before sending",
+  "colab_units": 0,
+  "storage": "about 0.2 GB",
+  "time": "not measured. Docker scoring of up to 400 answers runs on the Mac."
+ },
+ "not_part_of_this_run": [
+  "the independent test set",
+  "the full data build",
+  "any training",
+  "sealed evaluation"
+ ]
+}

@@ -1,0 +1,78 @@
+{
+ "name": "round6_judge_trial_2",
+ "status": "done on 2026-12-22: failed two of five marks. 69 of 80 same-task rows flagged (72 needed), 51 false alarms (46 allowed). $0.234 of $0.25 spent. The approval is used up.",
+ "question": "Does a second call that compares each row only with its own short list fix the grading that failed in round6_judge_trial?",
+ "change": "step two is new. Step one is the frozen version two of round6_judge_trial, already answered and paid for these rows.",
+ "comparison": "step one alone: 61 of 80 same-task rows flagged, 5 of 8 hard ones, 31 of 464 false alarms",
+ "step_two": {
+  "model": "deepseek-flash",
+  "thinking": false,
+  "temperature": 0.0,
+  "rows_per_call": 1,
+  "short_list": "the tasks named by step one, then the 7 nearest by BAAI/bge-base-en-v1.5 (local, free) to step one's own summary of the row, without repeats",
+  "says": "the core operation, then one line per candidate: what would have to change, and same, variant or different",
+  "benchmark_lines": "description up to 170 characters and one example up to 80"
+ },
+ "definitions": "as in round6_judge_trial",
+ "rows": "the same split (seed 44): 180 try rows for the prompt, at most two prompt versions, and 784 test rows scored once with everything frozen",
+ "rule_for_a_flag": "chosen on the try rows before the test: step two alone, or step one or step two. The one that finds more same-task rows with at most 10% false alarms. A tie goes to step two alone.",
+ "pass_marks_fixed_before_any_call": {
+  "same_flagged": "at least 72 of 80",
+  "same_right_task": "at least 64 of 80",
+  "hard_same_flagged": "at least 7 of 8",
+  "false_alarms": "at most 46 of 464",
+  "full_run_cost": "at most $2.20 for both steps on 7,864 rows (the owner was told about $2)",
+  "missing_answers": "a row without a readable answer counts as not flagged"
+ },
+ "verdict": "all five pass: ask the owner for the full run. Any fails: stop cleaning this source and bring other options.",
+ "limits": [
+  "second use of the test rows. Their totals were seen, single answers were not. The idea of a second step came from those totals, so a pass is slightly weaker evidence.",
+  "the short list was cut from the 10 nearest tasks to 7 before any call, because the estimate for the test was $0.27. It contains the right task for 73 to 76 of the 80 same-task test rows, so that is the ceiling for the right-task mark.",
+  "the labels are the lead's own"
+ ],
+ "cost": {
+  "usd_cap": 0.25,
+  "usd_expected": "0.18 to 0.24"
+ },
+ "result_2026-12-22": {
+  "verdict": "fail. As the plan says: stop cleaning this source and bring other options to the owner.",
+  "rule_used": "step two alone, chosen on the try rows before the test",
+  "marks": {
+   "same_flagged": "69 of 80 (86%, interval 77 to 92%), 72 needed: fail",
+   "same_right_task": "68 of 80, 64 needed: pass",
+   "hard_same_flagged": "7 of 8: pass",
+   "false_alarms": "51 of 464 (11.0%), 46 allowed: fail",
+   "full_run_cost": "$2.198, limit $2.20: pass"
+  },
+  "same_flagged_by_label_source": {
+   "word lists": "32 of 35",
+   "big read": "30 of 37",
+   "random checks": "7 of 8"
+  },
+  "variants": "151 of 240 flagged",
+  "no_readable_answer": 9,
+  "try_rows": {
+   "version_1": "20 of 20 same-task rows, 17 of 100 false alarms (step two alone)",
+   "version_2": "19 of 20 and 10 of 100. Either step: 19 of 20 and 11 of 100."
+  },
+  "prompt_sha256": {
+   "version_1": "ff7cf9e5413e57dac4cf7655e2e292f496cbe2e104acf43006135d715fcf4905",
+   "version_2_and_test": "9e7147468d2d13160fc931e9fb5de28bd2cefc2b9f8affbd5d39d9be7c6bf1dd"
+  },
+  "test_code_sha256": "69eff469764aad6b166c0c3a4bd757209ccaaed9157caab7e327cead01555b81",
+  "files_sha256": {
+   "lists_try_7.json": "b73fae55d640a7f15571c201a45b96a7f5303d632c5488ae5ef74de5f4de9f92",
+   "lists_test_7.json": "ff04463bc4c24dd728226efb544fc80fb558adb7a81973b75748d18a952575d3",
+   "try_v1.jsonl": "da0029c9742535649e75325b906cc1e05aada35df8e1719d867d88e273703cd6",
+   "try_v2.jsonl": "a726c677720b40fe28295eb4d89a0f040aa071738aee3454471167af1c206475",
+   "test.jsonl": "f509cb9751842d418ee8c9854aa153ea5c8c1f0e537d28c53466a6bf5377bbf3"
+  },
+  "calls": 1084,
+  "usd": 0.2339,
+  "deviations": [
+   "the short list was cut from 10 to 7 nearest tasks and the benchmark lines were shortened, before any call, for cost",
+   "prompt version two ran on 120 of the 180 try rows, without the variants, for cost. Variants decide no mark."
+  ],
+  "estimate_not_a_mark": "on rows like the hidden ones (big read and random checks) it flags 37 of 45 (82%, interval 69 to 91%). Used on all rows, about 7 to 16 of the estimated 39 to 91 same-task rows would stay."
+ }
+}

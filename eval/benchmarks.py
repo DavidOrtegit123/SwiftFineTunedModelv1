@@ -4,6 +4,8 @@ Supported benchmarks:
 - `swifteval`: MacPaw SwiftEval-25 (25 Linux-runnable hand-crafted Swift tasks;
   excludes Apple-only IDs 3, 23, 25).
 - `humaneval_swift`: nuprl/MultiPL-E humaneval-swift (158 algorithmic Swift tasks).
+- `mbpp_swift`: nuprl/MultiPL-E mbpp-swift (396 tasks, same format). Evaluation only from Round 6 on. The published
+  v3 release trained on it, so it cannot fairly judge that model.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SWIFTEVAL_PATH = REPO / "data/eval/swifteval/problems.jsonl"
 HUMANEVAL_PATH = REPO / "data/eval/humaneval_swift.jsonl"
+MBPP_PATH = REPO / "data/eval/mbpp_swift.jsonl"
 SHIM_PATH = Path(__file__).resolve().parent / "xctest_shim.swift"
 
 APPLE_ONLY_SWIFTEVAL = {3, 23, 25}
@@ -95,15 +98,23 @@ def load_swifteval(include_apple_only: bool = False) -> dict[str, dict]:
     return problems
 
 
-def load_humaneval_swift() -> dict[str, dict]:
+def _load_multipl_e(path: Path) -> dict[str, dict]:
     problems: dict[str, dict] = {}
-    with open(HUMANEVAL_PATH, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8") as f:
         for line in f:
             if not line.strip():
                 continue
             r = json.loads(line)
             problems[str(r["name"])] = r
     return problems
+
+
+def load_humaneval_swift() -> dict[str, dict]:
+    return _load_multipl_e(HUMANEVAL_PATH)
+
+
+def load_mbpp_swift() -> dict[str, dict]:
+    return _load_multipl_e(MBPP_PATH)
 
 
 def render_swifteval_user(problem: dict) -> str:

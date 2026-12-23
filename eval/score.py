@@ -88,6 +88,7 @@ def score_file(
     pool: CompilePool | LocalCompilePool,
     swifteval_probs: dict[str, dict],
     humaneval_probs: dict[str, dict],
+    mbpp_probs: dict[str, dict] | None = None,
     flags: tuple[str, ...] = FLAGS_SWIFT5,
     backend: str = "docker",
 ) -> dict:
@@ -136,6 +137,8 @@ def score_file(
             source = assemble_swifteval(swifteval_probs[pid], code, marker=marker)
         elif bench == "humaneval_swift":
             source = assemble_humaneval_swift(humaneval_probs[pid], code, marker=marker)
+        elif bench == "mbpp_swift" and mbpp_probs is not None:
+            source = assemble_humaneval_swift(mbpp_probs[pid], code, marker=marker)
         else:
             raise ValueError(f"Unknown benchmark: {bench}")
 
@@ -165,7 +168,7 @@ def score_file(
                 bucket = "test_fail"
             elif res.status == "nonzero":
                 # MultiPL-E `assert(...)` failures terminate with SIGTRAP/SIGILL (nonzero exit).
-                status = "test_fail" if bench == "humaneval_swift" else "runtime_crash"
+                status = "test_fail" if bench in ("humaneval_swift", "mbpp_swift") else "runtime_crash"
                 bucket = status
             else:
                 status = res.status

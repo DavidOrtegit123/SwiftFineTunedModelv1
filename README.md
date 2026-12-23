@@ -6,6 +6,8 @@ Building a **sub-1B Qwen model specialized for Swift code generation** via compi
 
 **Full results, methods and lessons:** [`RESULTS.md`](RESULTS.md).
 
+**Status (December 2026):** work on the 0.5B model is complete. The published release is the final version.
+
 ## Historical results (`Swift 6.4.3`, `-swift-version 5 -Onone`)
 
 > **Benchmark overlap.** We used automated overlap checks during data preparation. They missed translated solutions and modified versions of HumanEval tasks. A later audit of the shared v3 supervised training data flagged direct matches to 38 of 158 HumanEval-Swift tasks, including six flagged only on uncertain evidence. Counting modified variants raises the total to 84. Other overlaps may remain. The full-set pass and compile rates are historical measurements. They cannot establish how much the models improved on unseen tasks. We also compared candidate checkpoints using public benchmark results. See the [appendix](#appendix-humaneval-swift-overlap-audit) for task numbers and definitions.
@@ -79,6 +81,32 @@ Round 5 retrained the 0.5B base model on 835 compiler-verified rows (740 from De
 - **Data size and variety are the likely reason for the gap.** The release saw 5,367 varied SFT rows and Round 5 saw 835. We have not tested this.
 
 Details are in [`RESULTS.md`](RESULTS.md#round-5-a-clean-retraining-that-did-not-replace-the-release).
+
+## Round 6 research note (December 2026)
+
+Round 6 asked whether several times more unique, compiler-verified Swift data would improve the 0.5B model. **We stopped before training, because we could not show that the new data was clean enough.** The question is still open.
+
+**First, a wider public test.** We added MBPP-Swift (396 tasks) to HumanEval-Swift (158) and scored the Round 5 model before and after its reinforcement learning (RL) step:
+
+| 554 public tasks | pass@1 | Difference | 95% CI |
+|---|---:|---:|---|
+| Base model | 30.3% | | |
+| Round 5, before RL | 32.3% | +2.0 vs base | −1.4 to +5.4 |
+| Round 5, after RL | 33.9% | +1.6 vs before RL | −1.4 to +4.6 |
+
+The RL step had no clear effect. The release is not in this table because it trained on MBPP-Swift.
+
+**Then, the data.** The source was [`nvidia/OpenCodeInstruct`](https://huggingface.co/datasets/nvidia/OpenCodeInstruct) (CC BY 4.0). It contains reworded HumanEval and MBPP tasks, so every row had to be checked against the benchmarks. We set the limits before each check:
+
+| Check of 300 random rows | Benchmark tasks found | Most allowed |
+|---|---:|---:|
+| After automatic filters and reading the closest matches | 3 | 2 |
+| After reading all remaining rows | 5 | 2 |
+| After an LLM judge removed suspicious rows | 3 | 2 |
+
+- **The last result was close.** Two AI reviewers from different model families read the rows separately and disagreed on some pairs. One of the three matches is debatable, but the rule for counting them was fixed first, so the stop stands.
+- **Text matching was not enough.** Reworded tasks often share almost no text with the original. Running one task's solution on another task's tests found repeats that text checks missed.
+- **What we would do next time:** build a private test first, then collect data. Large sets of small coding tasks tend to repeat public benchmarks.
 
 ## Roadmap
 

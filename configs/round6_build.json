@@ -1,0 +1,260 @@
+{
+ "name": "round6-build",
+ "status": "stopped by its own rule twice on 2026-12-22: step 5 found 3 same-task rows in 300, and after the approved repair 5 in 300 fresh rows. The limit is 2. Steps 1 to 4 and the repair are done, $0. No DeepSeek call was made.",
+ "question": "Can we build one verified Swift training set that is large enough to test whether more unique data helps the 0.5B model, without putting benchmark tasks into it?",
+ "change": "data only. No model is trained here. Training gets its own recipe, review and approval. Its outcomes are fixed in docs/ROUND6_PROPOSAL.md, with the two amendments below.",
+ "comparison": "the pilot (configs/round6_step2_pilot.json) for yield, cost and wrong answers; Round 5's 835 rows for size",
+ "evidence_measured_on_2026-12-22": {
+  "yield": "134 of 170 pilot tasks usable (78.8%, 95% interval 72 to 84%): clear under overlap check version two, all tests passed, no exact benchmark hit with the answer included, not a code copy.",
+  "supply_by_text": "Two files give 1,064 tasks that are unique by text. For 50 files: about 7,100 if growth keeps slowing by type, about 9,800 if it stays steady. The types in the other 48 files are inferred from the paper, not known.",
+  "hidden_repeats": "Unique by text is not enough. Each row's Python answer was run on the other rows' own tests in the sandbox. Two rows that pass each other's tests are the same task: this pairs 865 of 1,050 pairs labelled as the same benchmark task and 2 of 17,865 pairs on different ones. In a pool of 1,047 'unique' rows 128 (12%) repeat another one. The share grows with size: 2.7, 4.6, 7.7 and 12.3% at 131, 262, 524 and 1,047 rows.",
+  "supply_of_distinct_tasks": "about 5,400 (cautious) to 7,300 (steady) in 50 files, so about 3,900 to 5,700 usable new rows. The full target needs 5,469 and the fallback 3,453. The fallback is the likelier result.",
+  "same_tasks_still_in_the_pool": "The judged check lets some real benchmark tasks through, for example three bracket-matching rows (HumanEval_61). Running a confirmed row's answer on the candidate's own tests finds all three, and flags 28 of 1,047 rows in total to read. 17 more match a task that has no confirmed row yet.",
+  "round5_rows": "The 779 'reusable' rows were only checked with the old text rules. At least 5 are MBPP tasks: r3_algo_0093 (mbpp_224), r4_exm_armstrong-numbers (mbpp_598), r3_algo_0062, r3_algo_0452 and r3_algo_0706 (mbpp_463).",
+  "code_twins": "The strict rule (10 shared runs of 7 code tokens) also fires on different tasks that share an algorithm. In Round 5's training set 296 of 835 rows have such a twin.",
+  "variants": "73 close variants passed the check in the labelled sets. For only 26 is their own benchmark task the closest one by wording, and a line low enough to stop them (0.35) also rejects 105 of 243 unrelated rows. No rule separates them."
+ },
+ "target": {
+  "full": {
+   "large_arm": "6,048 rows x 2 epochs",
+   "small_arm": "2,016 rows x 6 epochs"
+  },
+  "fallback": {
+   "large_arm": "4,032 rows x 3 epochs",
+   "small_arm": "2,016 rows x 6 epochs"
+  },
+  "updates": "378 at batch 32 in every arm",
+  "validation": "200 new rows, on top",
+  "round5_rows": "up to 779, less those removed in step 4. New rows fill the gap.",
+  "chosen_when": "after the answers are checked, by accepted rows: 6,048 or more is full, 4,032 to 6,047 is the fallback, fewer is no build and a question to the owner about a second source",
+  "context_share": "5.6% in the full set, approved on 2026-12-22. About 8.4% in the fallback."
+ },
+ "definition_of_unique": {
+  "inside_the_training_set": [
+   "no near duplicate by prompt or tests",
+   "not the same behavior: no two rows whose Python answers pass each other's own tests",
+   "no identical normalized code"
+  ],
+  "allowed": "sharing an algorithm. The share of strict code twins is reported for both arms.",
+  "between_training_and_validation": "strict: none of the above, and no code twin by any rule",
+  "limit": "Round 5 rows have no Python answer, so they are compared by text and code only"
+ },
+ "steps": {
+  "1_code": "scripts/round6_build.py, tests first. Reuses the judged check without changing it, always with the word weights of file 40 (hash in configs/round6_overlap_v2.json). Adds the cross-run between rows, counts by type, and direct filtering from parquet, so the large score1 files are not written.",
+  "2_type_map": "read the footer and two type columns of all 50 files by range request, under 1 MB in total",
+  "3_download_in_batches": {
+   "batch": "five files: two of the type with the highest rate of new distinct tasks per source row, one of each other type, seeded order inside a type",
+   "after_each_batch": "hash check, filters, overlap check on every row, then count new distinct tasks against all kept so far. Earlier kept tasks stay.",
+   "stop_when": [
+    "7,900 distinct clear tasks: enough for the full target at the low end of the yield",
+    "all files are used",
+    "less than 8 GB of disk is free"
+   ]
+  },
+  "4_remove_benchmark_tasks_before_paying": [
+   "read every row flagged by the reverse check, and every row whose full match was dropped for low wording on a task without a confirmed row (about 45 per 1,000)",
+   "read the 5 nearest rows by wording and function name for each of the 554 benchmark tasks and the SwiftEval tasks",
+   "read all 779 Round 5 rows against the benchmark task list, and apply layers 1 and 3 of the check",
+   "delete every row that is the same task as a benchmark task. Keep at most one close variant per benchmark task, and none if the row count allows.",
+   "count matches with dev_cal, sealed_cal and Design A dev on prompt and tests, and drop them (counts only)"
+  ],
+  "5_fresh_sample": "then read 300 random rows, at least 50 per type where available. 0 to 2 same-task rows: delete them and go on. 3 or more: stop, the cleaning does not work. A true share of 2% passes only 6 times in 100, 0.3% passes 94 times.",
+  "6_set_aside_validation": "500 random tasks, by type and format, before any answer exists. The first 200 accepted ones that have no relative in training under the strict rule become validation. The rest go to training unless they are a relative of a validation row, so a large reserve costs nothing.",
+  "7_answers": "DeepSeek Flash, arm A, as in the pilot: training prompt only, no tests, temperature 0.2, one answer per task, never a second try, off-peak. Batches of 500 in seeded order until 6,048 training and 200 validation rows are accepted or the tasks run out.",
+  "8_accept_a_row": [
+   "compiles and passes every test, 10 of 10 runs, in the no-network sandbox",
+   "overlap check again with the answer included",
+   "private-test match again with the answer included (counts only)",
+   "unique as defined above",
+   "at most 2,048 tokens with an exact prompt prefix, valid schema, no pass marker"
+  ],
+  "9_wrong_answers": "for 200 accepted rows, by type, get arm B too and compare both on new inputs in the sandbox. Read up to 20 disagreements.",
+  "10_arms": "the small arm is a seeded sample of the large one, by source, type, format, context and prompt length. Report distinct tasks and remaining close variants for each arm.",
+  "11_related_benchmark_list": "rerun the step 4 lists on the final training set, mark every benchmark task that has a relative in it, then hash and freeze the list before training"
+ },
+ "amendments_to_the_proposal": {
+  "1_related_tasks": "'Qualifies' and 'scale once' also need every pooled gain they rely on, including large against small, to hold (95% lower bound above 0) on the benchmark tasks that are not on the related list. HE-120 is reported with and without related tasks, and gains are also shown by similarity band.",
+  "2_fallback_arms": "if the source gives fewer than 6,048 rows, the large arm is 4,032 x 3. The small arm does not change. The contrast is then two times the data instead of three, so a missing difference between the arms says less.",
+  "round5_reference": "r5-grpo, sha256 96575598… (33.9% pooled), the stronger of the two Round 5 models. r5-sft is reported.",
+  "limit": "the related list misses some relatives. Known ones were found in 7 of 10 cases with wording and names in a small pool, and in about half with wording alone in a large one. The private dev_cal and the later independent test of about 600 tasks do not depend on it."
+ },
+ "pass_marks_for_the_data": {
+  "a_size": "exactly the rows of the full target or the fallback, 200 validation rows, small arm inside the large one",
+  "b_no_benchmark_task": "no known same-task row in any final file, 0 new rows rejected by the overlap check, and step 5 passed",
+  "c_private_tests": "0 matches",
+  "d_wrong_answers": "wrong share at most 10%, the pilot's limit (it measured at most 2.0%)",
+  "e_splits": "0 relatives between training and validation under the strict rule",
+  "f_distinct": "0 pairs with the same behavior among the new training rows",
+  "g_training_checks": "the AGENTS.md list before a full run",
+  "if_any_fails": "do not train on the set. Report which mark failed and why."
+ },
+ "stop_early": [
+  "step 5 finds 3 or more",
+  "yield under 60% after the first 500 answers",
+  "spend reaches the cap",
+  "a file's hash does not match"
+ ],
+ "for_the_training_recipe": [
+  "stop if any row is skipped for length (the trainer only counts them)",
+  "the trainer saves the best and the last epoch, not every epoch as the proposal says: enough for both planned comparisons",
+  "eval/round6_pooled_compare.py needs an option to leave out the related list"
+ ],
+ "record": "manifest per file and split: source, license, revision, row counts, SHA-256, code hashes, teacher model, prices, dates. Attribution to NVIDIA OpenCodeInstruct (CC BY 4.0) goes into the dataset and model cards.",
+ "cost": {
+  "deepseek_usd_cap": 1.3,
+  "deepseek_usd_expected": "at most 0.98: 7,900 answers at $0.00012 plus 200 at $0.00013. Less if the source gives fewer tasks.",
+  "colab_units": 0,
+  "download": "at most 48 files, 6.6 GB",
+  "disk": "about 9 GB with the filtered rows, of 20 GB free",
+  "time": "sandbox check 4 to 8 minutes per file, 3 to 6 hours for all, in the background. Cross-run between rows: 100 seconds for 1,400 rows, up to about an hour for 7,900. Answers about 15 minutes, scoring them about 70. The lead reads about 350 flagged rows, 300 random ones, 779 Round 5 rows and 554 short lists."
+ },
+ "approvals_needed": [
+  "type map and downloads up to the cap, free",
+  "DeepSeek up to $1.30, after step 6",
+  "training on Colab, later, with its own recipe"
+ ],
+ "not_part_of_this_plan": [
+  "training",
+  "the independent test of about 600 tasks",
+  "sealed evaluation",
+  "publishing the dataset"
+ ],
+ "review": {
+  "when": "2026-12-22, one fresh read-only Opus 5.6 XHigh session, plan and finished overlap check in one pass",
+  "verdict": "plan: revise before starting. Overlap check: results reproduce, not enough as the only gate.",
+  "findings": {
+   "1_floor_drops_real_matches": "confirmed and accepted. Reverse check and reading in step 4. The wrong claim about the floor rule is corrected in configs/round6_overlap_v2.json.",
+   "2_no_removal_step": "accepted. Steps 4 and 5, mark b. The old limit of 4 in 200 is gone.",
+   "3_round5_rows": "confirmed, worse than reported: at least 5 are MBPP tasks. Step 4.",
+   "4_validation_reserve_too_small": "accepted. 500 set aside, and unused ones return to training.",
+   "5_hidden_repeats": "confirmed: 12%, more than the 8% reported. New rule in the definition of unique.",
+   "6_amendment_misses_large_against_small": "accepted.",
+   "7_related_list_recall": "accepted. The list now also uses behavior matches, gains are shown by similarity band, and the lower recall is stated.",
+   "8_disk": "confirmed: 215 and 322 MB for the two files. The score1 files are no longer written.",
+   "9_target_chosen_too_early": "accepted. Chosen by accepted rows. The fallback is listed as an amendment, and the small arm stays at 6 epochs instead of 9.",
+   "10_result_forms": "accepted as a known limit, recorded in the overlap config. The lists in step 4 are the guard.",
+   "minor": "by-type counting goes into the build code; word-weight hash recorded; trainer notes passed to the training recipe; private-test match runs before paying; 27 corrected to 26. The question about the check's freeze time does not apply: the hash was verified before and after scoring."
+  },
+  "not_verified_by_the_reviewer": "the sandbox tests, the Round 5 numbers and the private-test match"
+ },
+ "result_2026-12-22": {
+  "verdict": "stop: step 5 found 3 same-task rows, the limit was 2",
+  "supply": {
+   "files": "22 of 50, 20 newly downloaded, all sizes and hashes matched",
+   "distinct": 8896,
+   "per_batch": [
+    960,
+    2903,
+    2082,
+    1450,
+    1501
+   ],
+   "kept_sha256": [
+    "bd1606e3362d",
+    "d2b3321ccd91",
+    "3d303548d114",
+    "bf4148fe9092",
+    "adc7962b5d13"
+   ],
+   "stop": "target of 7,900 reached"
+  },
+  "type_map_rows": {
+   "generic/evol-instruct": 1943221,
+   "generic/self-instruct": 1671130,
+   "algorithmic/self-instruct": 982393,
+   "algorithmic/evol-instruct": 403256
+  },
+  "step4": {
+   "labels": {
+    "same": 50,
+    "variant": 498
+   },
+   "private_test_matches": {
+    "dev_cal": 2,
+    "sealed_cal": 0,
+    "design_a_dev": 0
+   },
+   "rows_left": 8346,
+   "rows_left_sha256": "2eb38bfae48fadf1618e7940bd1cd31062434daf8e9b65e15870c31c6b45d706",
+   "round5_rows": {
+    "before": 835,
+    "old_public_check": 56,
+    "labels": 79,
+    "text_layers": 3,
+    "left": 697,
+    "sha256": "6b1ebad4968c619a5cf46a45879b811ac59fc3a2625a1157d71f4d61a4fdd6ff"
+   }
+  },
+  "step5": {
+   "read": 300,
+   "seed": 42,
+   "sample": "stratified: 50 per type first, then random (50/50/50/150 generic evol)",
+   "same": 3,
+   "variant": 5,
+   "same_tasks": [
+    "mbpp_19",
+    "mbpp_168",
+    "mbpp_730"
+   ],
+   "weighted_share_same": "1.15%, about 96 of 8,346 rows",
+   "weighted_share_variant": "1.53%, about 128 rows",
+   "labels_sha256": "bfe882b036eef7361b5d6b959f0a7098bca1971b5240e8c195a1179e90ea1a0f"
+  },
+  "why_they_got_through": "One was among the five nearest rows and was missed when reading. Two were not on any list: ranks 105 and 1,163 by wording for their task. A list of the 30 nearest rows per task would still miss them, because short benchmark descriptions share few words with long rewritten ones.",
+  "deviations": [
+   "sandbox layer not run on rows that already repeat a kept task or fail the text layers; every kept row passed all three layers",
+   "same behavior compared only between rows with the same argument types; rows that cannot be compared are dropped",
+   "type map read 3.3 MB, not under 1 MB",
+   "reading went beyond the plan: names of all remaining rows, 994 rows in narrow task families, 1,124 themed rows",
+   "the 300-row sample is stratified, not purely random"
+  ]
+ },
+ "repair_2026-12-22": {
+  "approved": "the owner, after the first stop: read every remaining row, remove same-task rows and close variants, repeat the check on 300 fresh rows under the same rule",
+  "verdict": "stop: 5 same-task rows, the limit is 2",
+  "read": "all 8,046 rows that were not in the first check, plus two keyword searches over the full text. 611 rows judged against the full benchmark descriptions.",
+  "removed": {
+   "same": 45,
+   "variant": 437,
+   "of_which_from_the_first_check": {
+    "same": 3,
+    "variant": 5
+   }
+  },
+  "rows_left": 7864,
+  "rows_left_file": "data/synth/round6/build/clean2/new.jsonl",
+  "rows_left_sha256": "0fda7b05cc14ca883324b1b6eec8209d9e4eda465fa709170bd0e142c15116a9",
+  "labels_sha256": "e87488b9d6a6f97db175ce4ee01e7806279e34e952e4720d7f3c83e9412f6254",
+  "check": {
+   "read": 300,
+   "seed": 43,
+   "sample": "stratified like the first one, only rows not in the first check",
+   "sample_sha256": "d574510da75a6e94026c59351dcfaf2dd4227bb34544c644f1afc6e8093c1275",
+   "same": 5,
+   "variant": 23,
+   "same_tasks": [
+    "mbpp_94",
+    "mbpp_74",
+    "mbpp_749",
+    "mbpp_249",
+    "HumanEval_7"
+   ],
+   "weighted_share_same": "1.16%, about 91 of 7,864 rows. With the 3 clear ones only: about 39 rows.",
+   "weighted_share_variant": "5.47%, about 430 rows",
+   "labels_sha256": "fb5190227ff55e587bf673e4e91cf4d070ba796c8752b50afdf009e44de949fb"
+  },
+  "labels_were_stricter_in_the_check": "mbpp_249 and HumanEval_7 are judgement calls: similar rows were labelled variant in the big read. mbpp_94, mbpp_74 and mbpp_749 are clear, so the limit is passed either way. The two checks' shares cannot be compared exactly for the same reason.",
+  "why_it_failed": "none of the 5 had been marked in the big read. It found 42 same-task rows and left an estimated 39 to 91, so it caught between a third and a half.",
+  "local_embedding_models": {
+   "models": [
+    "BAAI/bge-small-en-v1.5",
+    "BAAI/bge-base-en-v1.5",
+    "intfloat/e5-small-v2"
+   ],
+   "result": "for the 8 same-task rows found only by the random checks, the right benchmark task ranks 1 to 72 (best model, bge-base) and is in the top 10 for 4 of 8. Not enough to replace reading.",
+   "code": "scratch script, not kept"
+  },
+  "removed_after_the_check": "nothing. The 28 labels are saved for the next cleaning.",
+  "round5_rows": "unchanged, 697. All were read in step 4."
+ }
+}

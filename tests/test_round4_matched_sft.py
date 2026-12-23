@@ -358,7 +358,10 @@ class MainTests(unittest.TestCase):
         self.tok_calls.append((str(name), kw.get("revision")))
         return CharTokenizer()
 
-    def run_main(self, name, *extra, weight="1.5", crash_at=None, bench=None, data=None):
+    def run_main(self, name, *extra, weight="1.5", crash_at=None, bench=None, data=None, val_losses=None,
+                 backward=None):
+        """`val_losses` replaces the measured validation losses in call order and keeps the weights each one saw in
+        `self.seen`. `backward` replaces the backward pass."""
         argv = ["--base-model", "Qwen/fixture-0.5B", "--tag", name, "--data-dir", str(data or self.data),
                 "--ckpt-dir", str(self.root / name / "ckpt"), "--results-dir", str(self.root / name / "results"),
                 "--epochs", "2", "--lr", "5e-3", "--micro-batch", "1", "--grad-accum", "4",
@@ -381,7 +384,18 @@ class MainTests(unittest.TestCase):
                 raise AssertionError("public benchmark called")
             return bench(*a, **kw)
 
+        self.seen, losses = [], iter(val_losses or ())
+        real_val = S.evaluate_val_loss
+
+        def val_loss(model, *a, **kw):
+            if val_losses is None:
+                return real_val(model, *a, **kw)
+            self.seen.append({k: v.detach().clone() for k, v in model.state_dict().items()})
+            return next(losses)
+
         with mock.patch.object(S, "cuda_setup", lambda: (torch.device("cpu"), True, 80.0)), \
+                mock.patch.object(S, "evaluate_val_loss", val_loss), \
+                mock.patch.object(S, "accumulate_weighted_backward", backward or S.accumulate_weighted_backward), \
                 mock.patch.object(S, "load_base_model", self.load_model), \
                 mock.patch("transformers.AutoTokenizer.from_pretrained", self.load_tokenizer), \
                 mock.patch.object(S, "run_benchmark_eval", no_bench), \
@@ -400,22 +414,90 @@ class MainTests(unittest.TestCase):
         return S.plan_matched_steps(data, S.row_tracks(rows), S.track_loss_weights(w), seed=42, epochs=2,
                                     eff_batch=4, ids=[r["id"] for r in rows])
 
-    def test_skip_public_eval_keeps_final_and_backs_it_up_even_with_a_best(self):
+    def assert_checkpoint_is(self, ckpt, weights):
+        from safetensors.torch import load_file
+        saved = load_file(str(ckpt / "model.safetensors"))
+        self.assertTrue(saved)
+        for k, v in saved.items():
+            self.assertTrue(torch.equal(v, weights[k].to(v.dtype)), k)
+
+    def test_skip_public_eval_saves_and_backs_up_the_epoch_with_the_lowest_validation_loss(self):
+        backup = self.root / "drive"
+        run = self.run_main("arm", "--skip-public-eval", "--backup-dir", str(backup), val_losses=[3.0, 1.0, 2.0])
+        self.assertEqual(self.bench_calls, [])
+        epoch_1, epoch_2 = self.seen[1:]
+        self.assertTrue(any(not torch.equal(epoch_1[k].bfloat16(), epoch_2[k].bfloat16()) for k in epoch_1))
+        for root in (run / "ckpt", backup / "checkpoints" / "ckpt"):
+            self.assert_checkpoint_is(root / "best", epoch_1)
+            self.assert_checkpoint_is(root / "final", epoch_2)
+        rep = json.loads((run / "results" / "arm.json").read_text())
+        self.assertEqual(rep["checkpoint"], "final")
+        self.assertEqual(rep["best_checkpoint"], {"epoch": 1, "val_loss": 1.0})
+        self.assertEqual(rep["evaluation"]["best_checkpoint_selection"], "validation_loss")
+
+    def test_best_epoch_survives_a_crash_and_resume(self):
+        with self.assertRaises(Crash):
+            self.run_main("cut", "--skip-public-eval", crash_at=5, val_losses=[3.0, 1.0])
+        epoch_1 = self.seen[1]
+        run = self.run_main("cut", "--skip-public-eval", "--resume", "require", val_losses=[2.0])
+        self.assert_checkpoint_is(run / "ckpt" / "best", epoch_1)
+        rep = json.loads((run / "results" / "cut.json").read_text())
+        self.assertEqual(rep["best_checkpoint"], {"epoch": 1, "val_loss": 1.0})
+
+    def assert_stops_at_step_3(self, name, **kw):
+        with self.assertRaises(S.NonFiniteTraining) as e:
+            self.run_main(name, "--skip-public-eval", **kw)
+        weights, meta = self.final_state(self.root / name)
+        self.assertEqual(meta["global_step"], 2)  # the last good state is kept
+        self.assertTrue(all(torch.isfinite(v).all() for v in weights.values()))
+        self.assertFalse((self.root / name / "ckpt" / "final").exists())
+        return str(e.exception)
+
+    def test_non_finite_loss_or_gradient_stops_before_the_weights_change(self):
+        real = S.accumulate_weighted_backward
+        for bad in (math.nan, math.inf):
+            calls = {"loss": 0, "grad": 0}
+
+            def bad_loss(*a, **kw):
+                calls["loss"] += 1
+                loss = real(*a, **kw)
+                return bad if calls["loss"] == 3 else loss
+
+            def bad_grad(model, *a, **kw):
+                calls["grad"] += 1
+                loss = real(model, *a, **kw)
+                if calls["grad"] == 3:
+                    next(p for p in model.parameters() if p.grad is not None).grad.view(-1)[0] = bad
+                return loss
+
+            self.assertIn("loss", self.assert_stops_at_step_3(f"loss{bad}", backward=bad_loss))
+            self.assertIn("gradient", self.assert_stops_at_step_3(f"grad{bad}", backward=bad_grad))
+
+    def test_non_finite_validation_loss_stops_without_saving_a_best(self):
+        for losses in ([math.nan], [3.0, math.nan]):
+            name = f"val{len(losses)}"
+            with self.assertRaises(S.NonFiniteTraining):
+                self.run_main(name, "--skip-public-eval", val_losses=losses)
+            self.assertFalse((self.root / name / "ckpt" / "best").exists())
+            self.assertFalse((self.root / name / "ckpt" / "final").exists())
+
+    def test_skip_public_eval_never_reports_a_stale_best(self):
         run, backup = self.root / "arm", self.root / "drive"
-        # A stale best checkpoint and stale benchmark summaries from an earlier run.
+        # No epoch beats the starting loss. A stale best checkpoint and stale benchmark summaries from an earlier run.
         T.atomic_write_dir(run / "ckpt" / "best", lambda d: (d / "config.json").write_text("{}"))
         (run / "results").mkdir(parents=True)
         (run / "results" / "arm_summary.md").write_text("SE p@1=99.0% stale")
         (backup / "results").mkdir(parents=True)
         (backup / "results" / "arm_summary.md").write_text("SE p@1=99.0% stale")
-        self.run_main("arm", "--skip-public-eval", "--backup-dir", str(backup), "--base-revision", REV)
+        self.run_main("arm", "--skip-public-eval", "--backup-dir", str(backup), "--base-revision", REV,
+                      val_losses=[1.0, 2.0, 3.0])
 
         self.assertEqual(self.bench_calls, [])
         self.assertEqual(self.model_calls, [("Qwen/fixture-0.5B", REV)])  # no checkpoint reload for evaluation
         self.assertEqual(self.tok_calls, [("Qwen/fixture-0.5B", REV)])
         rep = json.loads((run / "results" / "arm.json").read_text())
         self.assertEqual(rep["evaluation"]["public_benchmarks"], "skipped")
-        self.assertEqual(rep["evaluation"]["best_checkpoint_selection"], "skipped")
+        self.assertIsNone(rep["best_checkpoint"])
         self.assertEqual((rep["checkpoint"], rep["model_id"]), ("final", "Qwen/fixture-0.5B::SFT(final)"))
         self.assertEqual(rep["base_revision"], REV)
         self.assertEqual([h["epoch"] for h in rep["sft_history"]], [0, 1, 2])
